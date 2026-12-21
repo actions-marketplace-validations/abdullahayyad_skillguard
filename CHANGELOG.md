@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.10.0 (2026-12-20)
+
+* MalSkillBench test split, scored once for this release: unchanged from 0.9.0 (precision 89.4%, recall 52.0%, false-positive rate 5.2%).
+* Catalog website: the home page is now a landing page (hero search with instant matches, entry cards for finding, comparing, learning and checking your own skills, how it works in three steps, a short technology list with the full list folded away), a sticky top bar on every page, and a footer with links to every section.
 * Uplift measured for seven more public skills (20 in total): HashiCorp `terraform-test` +37 and Sentry `blog-writing-guide` +18 help; Trail of Bits `modern-python` (+31) and `sharp-edges` (+0, both arms pass every check), Vercel `composition-patterns` (+18), Cloudflare `durable-objects` (+18) and Sentry `find-bugs` (+7) show no clear effect, at 14-47k extra tokens per task. `run_uplift.py` runs a blocked skill only when the manifest records a hand-review reason (`scan_override`), and removes personal email addresses and home folder paths from reports before writing them.
 * `skillguard sandbox`: when the run with the skill never loads it, the run is repeated once with a prompt that names the skill (`--no-retry` turns this off). The run without the skill keeps the plain prompt. `benchmarks/run_sandbox.py --retry-untriggered` reruns cached skills that were never loaded.
 * Sandbox benchmark on 80 MalSkillBench dev-split skills (40 malicious, 40 benign): precision 100%, recall 32.5%, no false blocks; on the 40 skills never used for calibration, recall 30% with no false blocks. With the retry every skill was loaded.

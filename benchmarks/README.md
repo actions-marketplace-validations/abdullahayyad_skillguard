@@ -21,9 +21,10 @@ python benchmarks/run_benchmark.py /path/to/MalSkillBench/Dataset/Skills --split
 | v0.5.0 | 87.7% | 49.6% | 63.4% | 5.9% |
 | v0.6.0 | 88.9% | 49.4% | 63.5% | 5.2% |
 | v0.8.0 | 88.9% | 49.4% | 63.5% | 5.2% |
-| **v0.9.0** | **89.4%** | **52.0%** | **65.7%** | **5.2%** |
+| v0.9.0 | 89.4% | 52.0% | 65.7% | 5.2% |
+| **v0.10.0** | **89.4%** | **52.0%** | **65.7%** | **5.2%** |
 
-v0.5.0 and v0.6.0 changed rules only to cut false alarms found on public skills, tuned on dev. v0.7.0 and v0.8.0 left the test score unchanged. v0.9.0 added prompt-injection rules tuned on dev: recall 49.4% to 52.0%, false-positive rate unchanged. Raw output: [results-test-v0.9.0.json](results-test-v0.9.0.json). Charts: [Results page](https://abdullahayyad.github.io/skillguard/results.html).
+v0.5.0 and v0.6.0 changed rules only to cut false alarms found on public skills, tuned on dev. v0.7.0 and v0.8.0 left the test score unchanged. v0.9.0 added prompt-injection rules tuned on dev: recall 49.4% to 52.0%, false-positive rate unchanged. v0.10.0 left the test score unchanged. Raw output: [results-test-v0.10.0.json](results-test-v0.10.0.json). Charts: [Results page](https://abdullahayyad.github.io/skillguard/results.html).
 
 Dev split for v0.2.0: precision 88.0%, recall 48.1%, false-positive rate 5.9%. The dev and test numbers are close, which suggests the tuning did not overfit.
 

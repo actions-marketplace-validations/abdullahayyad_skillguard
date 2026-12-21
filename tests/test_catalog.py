@@ -334,6 +334,7 @@ def test_site_beginner_pages(catalog, tmp_path):
     assert '<nav class="nav">' in tech and 'class="pick"' in tech and "Best picks for beginners" in tech
     assert "How to install" in tech and "npx degit" in tech
     assert "Popular jobs" in index and 'id="qall"' in index
+    assert 'class="hero-band"' in index and 'id="alltech"' in index and 'class="sitefoot"' in index
     tasks = list((site / "task").glob("*.html"))
     assert all("Best picks for beginners" in t.read_text(encoding="utf-8") for t in tasks)
     data = json.loads((site / "skills.json").read_text(encoding="utf-8"))

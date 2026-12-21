@@ -67,7 +67,7 @@ Besides one comparison page per technology, the site has pages for people new to
 
 | Page | What it shows |
 |---|---|
-| `index.html` | One search box for jobs and technologies ("Search all skills" hands the words to the compare tool), popular jobs grouped by field, a three-step "how to pick a skill" guide, the technology list and overview charts |
+| `index.html` | Landing page: a hero with one search box for jobs and technologies (matches appear under the box, Enter opens the first, "Search all skills" hands the words to the compare tool), four entry cards (find, compare, learn, check your own), popular jobs grouped by field, how it works in three steps, the 18 most popular technologies with the full list folded away, a section for checking your own skills, then the numbers and overview charts. Every page shares a sticky top bar and a footer with links to all sections |
 | `task/<job>.html` | A page per popular job that is not a technology ("Make slides", "Review code"), built from free-text search; jobs that are technologies link to their technology page |
 | `guide.html` | Start here: what a skill is, the three token layers, how to choose and install a skill, the badges and a glossary |
 | `tokens.html` | Token consumption: typical cost per field, the heaviest skills, the longest descriptions, light and well-rated skills, and the measured with/without-skill runs (checks passed and tokens used) |

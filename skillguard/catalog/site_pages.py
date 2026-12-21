@@ -42,8 +42,12 @@ VERDICT_TEXT = {
 TOKEN_BUCKETS = [(0, 500), (500, 1000), (1000, 2000), (2000, 5000), (5000, 10000), (10000, None)]
 
 SITE_CSS = """
-.nav{display:flex;gap:4px;align-items:center;flex-wrap:wrap;margin:-8px 0 24px;padding-bottom:12px;border-bottom:1px solid var(--grid)}
-.nav .brand{font-weight:700;margin-right:12px;color:var(--ink)}
+.nav{display:flex;gap:8px;align-items:center;position:sticky;top:0;z-index:7;background:var(--page);
+margin:-32px -24px 24px;padding:12px 24px;border-bottom:1px solid var(--grid)}
+.nav .brand{font-weight:700;margin-right:12px;color:var(--ink);display:inline-flex;gap:8px;align-items:center;font-size:16px}
+.nav .brand svg{color:var(--s1)}.nav .brand:hover{text-decoration:none}
+.nav .items{display:flex;gap:4px;flex:1;overflow-x:auto;scrollbar-width:none}.nav .items::-webkit-scrollbar{display:none}
+.nav a.item{white-space:nowrap}.nav .ghlink{display:inline-flex;padding:6px 8px}
 .nav a.item{padding:6px 12px;border-radius:999px;color:var(--ink-2);font-size:13px}
 .nav a.item:hover{background:var(--chip);text-decoration:none;color:var(--ink)}
 .nav a.item.on{background:var(--chip);color:var(--ink);font-weight:600}
@@ -87,6 +91,30 @@ table.cmp .best{font-weight:600}table.cmp .best::after{content:" ★";color:var(
 .budget{height:14px;background:var(--grid);border-radius:4px;overflow:hidden;margin:8px 0 4px}
 .budget i{display:block;height:100%;background:var(--s1)}.budget.over i{background:var(--crit)}
 .inshort{margin-top:20px}.inshort p{margin:4px 0}
+section{scroll-margin-top:70px}section+section{margin-top:8px}
+.hero-band{text-align:center;padding:40px 0 28px}.hero-band h1{font-size:44px;line-height:1.1;letter-spacing:-.02em;max-width:820px;margin:8px auto 0}
+.hero-band .lead{margin:14px auto 22px;font-size:18px}.hero-band .bigsearch{max-width:720px;margin:0 auto}
+.hero-band #qhint{text-align:center}.qres{justify-content:center;margin-top:10px;max-width:760px;margin-left:auto;margin-right:auto}.eyebrow{display:inline-block;font-size:12px;font-weight:600;color:var(--s1);
+background:var(--chip);padding:4px 12px;border-radius:999px}
+.cta-row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:16px}
+.trust{display:flex;gap:20px;justify-content:center;flex-wrap:wrap;margin-top:22px;color:var(--ink-2);font-size:13px}
+.trust span{display:inline-flex;gap:6px;align-items:center}.trust .ico{color:var(--good-ink)}
+.doors{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
+a.door{display:flex;flex-direction:column;gap:6px;color:var(--ink);transition:border-color .15s,transform .15s}
+a.door:hover{text-decoration:none;border-color:var(--s1);transform:translateY(-2px)}
+.door h3{margin:4px 0 0;font-size:17px}.door p{margin:0;color:var(--ink-2);font-size:14px;flex:1}
+.door .go{color:var(--s1);font-weight:600;font-size:13px;margin-top:6px}
+.door-ic{width:42px;height:42px;border-radius:10px;background:var(--chip);color:var(--s1);display:flex;align-items:center;justify-content:center}
+.band{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:28px;margin:40px 0}
+.band h2{margin-top:0}.howto{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:24px}
+.howto h3{margin:10px 0 4px}.howto p{margin:0;color:var(--ink-2)}.howto .num{display:inline-flex;width:32px;height:32px;
+border-radius:50%;background:var(--s1);color:#fff;font-weight:700;align-items:center;justify-content:center}
+.band.dev{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:28px}.band.dev h3{margin-top:0}
+details.alltech{margin-top:16px}details.alltech>summary{cursor:pointer;font-weight:600;color:var(--s1);padding:8px 0}
+.sitefoot{margin-top:56px;border-top:1px solid var(--grid);padding-top:24px}
+.fcols{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:20px;margin-bottom:16px}
+.fcols h4{margin:0 0 8px;font-size:13px}.fcols a{display:block;font-size:13px;padding:3px 0;color:var(--ink-2)}
+.fcols a:hover{color:var(--s1)}
 .intro{padding:12px 0 4px}.intro h1{font-size:34px;line-height:1.15}.lead{font-size:17px;color:var(--ink-2);max-width:760px;margin:8px 0 18px}
 .bigsearch{display:flex;gap:8px;flex-wrap:wrap}.bigsearch input[type=search]{flex:1;min-width:240px;font-size:16px;padding:12px 16px;border-radius:10px}
 .bigsearch .btn{padding:12px 16px;font-size:14px;border-radius:10px}#qhint{margin:8px 0 0;font-size:13px}
@@ -102,11 +130,11 @@ details.install ol{padding-left:18px;margin:8px 0 6px;font-size:13px}details.ins
 details.install p{font-size:12px;margin:0}
 .faq details{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:10px 14px;margin:8px 0}
 .faq summary{cursor:pointer;font-weight:600}.faq details p{margin:8px 0 2px}
-@media (max-width:640px){.wrap{padding:20px 14px 48px}.tiles{grid-template-columns:1fr 1fr}.tile .v{font-size:20px}
+@media (max-width:640px){.hero-band{padding:20px 0 12px}.hero-band h1{font-size:30px}.hero-band .lead{font-size:15px}.band{padding:18px;margin:28px 0}.doors{grid-template-columns:1fr 1fr;gap:8px}a.door{padding:12px}.door h3{font-size:15px}.door p{font-size:12px}.door-ic{width:34px;height:34px}.trust{gap:10px}.wrap{padding:20px 14px 48px}.tiles{grid-template-columns:1fr 1fr}.tile .v{font-size:20px}
 .card{padding:14px}.intro h1{font-size:26px}.lead{font-size:15px}h1{font-size:24px}
 input[type=search]{min-width:0;width:100%}.bigsearch .btn{width:100%;text-align:center}
 .hbar{grid-template-columns:minmax(90px,130px) 1fr auto}.charts,.rec,.skills,.layers{grid-template-columns:1fr}
-.nav{margin-top:-4px}.nav .brand{width:100%;margin-bottom:4px}.cmpbar{left:14px;right:14px;text-align:center}}
+.nav{margin:-20px -14px 20px;padding:10px 14px;flex-wrap:wrap}.nav .brand{margin-right:auto}.nav .items{order:3;flex-basis:100%;margin:0 -14px;padding:0 14px}.cmpbar{left:14px;right:14px;text-align:center}}
 """
 
 SITE_JS = """
@@ -128,7 +156,7 @@ def _fmt(n: float) -> str:
 
 # --------------------------------------------------------------------- shared pieces
 
-NAV_ITEMS = [("index.html", "Browse"), ("guide.html", "Start here"), ("compare.html", "Compare skills"),
+NAV_ITEMS = [("index.html", "Find skills"), ("compare.html", "Compare"), ("guide.html", "Start here"),
              ("tokens.html", "Token costs"), ("results.html", "Results")]
 MODEL_NAMES = {"claude-opus-5-5": "Claude Opus 5.5"}
 RESULTS_FILE = Path(__file__).parent / "data" / "results.json"
@@ -136,9 +164,14 @@ REPO_URL = "https://github.com/abdullahayyad/skillguard"
 
 
 def nav(root: str, current: str = "") -> str:
-    links = "".join(f'<a class="item{" on" if href == current else ""}" href="{root}{href}">{label}</a>'
-                    for href, label in NAV_ITEMS)
-    return f'<nav class="nav"><a class="brand" href="{root}index.html">SkillGuard catalog</a>{links}</nav>'
+    links = "".join(f'<a class="item{" on" if href == current else ""}" href="{root}{href}"'
+                    f'{" aria-current=page" if href == current else ""}>{label}</a>' for href, label in NAV_ITEMS)
+    logo = ('<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M12 2 4 5v6c0 '
+            '5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5zm-1 13.6-3.3-3.3 1.4-1.4 1.9 1.9 4.9-4.9 1.4 1.4z"/></svg>')
+    gh = (f'<a class="item ghlink" href="{REPO_URL}" aria-label="SkillGuard on GitHub"><svg width="18" height="18" '
+          f'viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">{ICONS["github"]}</svg></a>')
+    return (f'<nav class="nav"><a class="brand" href="{root}index.html">{logo}SkillGuard</a>'
+            f'<div class="items">{links}</div>{gh}</nav>')
 
 
 def hbar_chart(rows: list[tuple[str, float, str]], color: str = "--s1", fmt=_fmt, href: list[str] | None = None) -> str:
@@ -208,25 +241,11 @@ def _medians(entries: list[Entry]) -> dict[str, float]:
 
 # --------------------------------------------------------------------- home page
 
-def home_intro(catalog: Catalog) -> tuple[str, str]:
-    """(how-to-pick steps, overview charts) for the home page."""
+def home_charts(catalog: Catalog) -> str:
+    """Overview charts for the home page: skills per field, security results, token cost distribution."""
     canon = catalog.canonical
     med = _medians(canon)
     fits = int(LISTING_BUDGET // max(med["listing"], 1))
-    steps = (
-        '<div class="hero">'
-        '<div class="card"><div class="n">New here?</div><h3>What is a skill?</h3><p>A folder of instructions '
-        '(and sometimes scripts) that teaches an AI agent such as Claude how to do one job well. '
-        '<a href="guide.html">Read the 5-minute guide</a>.</p></div>'
-        '<div class="card"><div class="n">Step 1</div><h3>Find skills for your job</h3><p>Pick a job or a tool above, '
-        'for example slides, Excel or Python. Each page starts with our best picks.</p></div>'
-        '<div class="card"><div class="n">Step 2</div><h3>Compare before you install</h3><p>Check the security '
-        'verdict, the quality score and what each skill costs in tokens. <a href="compare.html">Compare any '
-        'skills side by side</a>.</p></div>'
-        f'<div class="card"><div class="n">Step 3</div><h3>Install two or three, not twenty</h3><p>Every installed '
-        f'skill costs tokens on every turn. A typical one costs about {med["listing"]:.0f} tokens just to be listed. '
-        f'<a href="tokens.html">See how token costs work</a>.</p></div></div>')
-
     by_domain = Counter(e.domain for e in canon)
     rows = [(DOMAINS.get(d, "Unclassified"), n, f"{n:,} skills in {DOMAINS.get(d, 'Unclassified')}")
             for d, n in by_domain.most_common()]
@@ -243,7 +262,7 @@ def home_intro(catalog: Catalog) -> tuple[str, str]:
         f'{token_histogram(canon)}<p class="sub" style="margin-top:12px">The listing budget of about '
         f'{LISTING_BUDGET:,} tokens fits roughly {fits} typical skills before descriptions start being cut.</p>'
         '</div></div>')
-    return '<h2>How to pick a skill</h2>' + steps, charts
+    return charts
 
 
 # --------------------------------------------------------------------- technology pages
@@ -425,12 +444,138 @@ def home_top(catalog: Catalog, tasks: list[tuple[str, list[tuple[str, str, str]]
 
 HOME_JS = """
 (function(){const q=document.getElementById('q'),all=document.getElementById('qall'),hint=document.getElementById('qhint');
-if(!q||!all)return;q.addEventListener('input',()=>{const v=q.value.trim();
+if(!q||!all)return;q.addEventListener('keydown',e=>{if(e.key!=='Enter')return;e.preventDefault();
+const f=document.querySelector('#qres a');location.href=f?f.href:all.href});q.addEventListener('input',()=>{const v=q.value.trim(),d=document.getElementById('alltech');if(d)d.open=!!v;
 all.href='compare.html'+(v?'?q='+encodeURIComponent(v):'');all.textContent=v?'Search all skills for \\u201c'+v+'\\u201d':'Search all skills';
 const n=[...document.querySelectorAll('.chip')].filter(c=>c.style.display!=='none').length;
-hint.textContent=!v?'Pick a job below, or type a tool or task.':n?n+' matching jobs and technologies below.':
+const seen=new Set(),hits=[];if(v)document.querySelectorAll('.tasks .chip,.techs .chip').forEach(c=>{if(c.style.display==='none'||seen.has(c.href))return;seen.add(c.href);hits.push(c)});
+const box=document.getElementById('qres');if(box){box.innerHTML='';hits.slice(0,10).forEach(c=>{const a=c.cloneNode(true);a.style.display='';box.appendChild(a)})}
+hint.textContent=!v?'Type a job or a tool, or pick one below.':hits.length?(hits.length>10?'Top 10 of '+hits.length+' matches:':'Matches:'):
 'No job or technology matches. Use \\u201cSearch all skills\\u201d to search every skill description.'});})();
 """
+
+
+# --------------------------------------------------------------------- landing page
+
+ICONS = {
+    "search": '<path d="M11 4a7 7 0 1 0 4.2 12.6l4.1 4.1 1.4-1.4-4.1-4.1A7 7 0 0 0 11 4zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10z"/>',
+    "compare": '<path d="M4 5h7v14H4zm2 2v10h3V7zm7-2h7v14h-7zm2 2v10h3V7z"/>',
+    "book": '<path d="M5 4h6a3 3 0 0 1 2 .8A3 3 0 0 1 15 4h4v15h-5a2 2 0 0 0-2 1h0a2 2 0 0 0-2-1H5zm2 2v11h3c.7 0 1.4.2 2 .5V7a1 1 0 0 0-1-1zm10 0h-2a1 1 0 0 0-1 1v10.5c.6-.3 1.3-.5 2-.5h1z"/>',
+    "shield": '<path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5zm0 2.2 6 2.2V11c0 3.9-2.5 7.4-6 8.8-3.5-1.4-6-4.9-6-8.8V6.4zm-1 9.4-2.3-2.3-1.4 1.4L11 16.4l5.7-5.7-1.4-1.4z"/>',
+    "coins": '<path d="M12 3c-4.4 0-8 1.6-8 3.5v11C4 19.4 7.6 21 12 21s8-1.6 8-3.5v-11C20 4.6 16.4 3 12 3zm0 2c3.6 0 6 1.2 6 1.5S15.6 8 12 8 6 6.8 6 6.5 8.4 5 12 5zm6 12.5c0 .3-2.4 1.5-6 1.5s-6-1.2-6-1.5v-2.2c1.5.8 3.6 1.2 6 1.2s4.5-.4 6-1.2zm0-5c0 .3-2.4 1.5-6 1.5s-6-1.2-6-1.5v-2.2C7.5 11.1 9.6 11.5 12 11.5s4.5-.4 6-1.2z"/>',
+    "chart": '<path d="M4 19h16v2H4zM6 10h3v7H6zm5-5h3v12h-3zm5 8h3v4h-3z"/>',
+    "github": '<path d="M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.3-3.4-1.3-.4-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.3 1.1 2.9.8.1-.6.3-1.1.6-1.3-2.2-.3-4.6-1.1-4.6-5a3.9 3.9 0 0 1 1-2.7 3.6 3.6 0 0 1 .1-2.7s.8-.3 2.8 1a9.6 9.6 0 0 1 5 0c1.9-1.3 2.7-1 2.7-1 .6 1.4.2 2.4.1 2.7a3.9 3.9 0 0 1 1 2.7c0 3.9-2.3 4.7-4.6 5 .4.3.7.9.7 1.9V21c0 .3.2.6.7.5A10 10 0 0 0 12 2z"/>',
+}
+
+
+def icon(name: str, size: int = 22) -> str:
+    return (f'<svg class="ico" width="{size}" height="{size}" viewBox="0 0 24 24" aria-hidden="true" '
+            f'fill="currentColor">{ICONS[name]}</svg>')
+
+
+def site_footer(root: str = "", generated: str = "") -> str:
+    """Link columns shown at the bottom of every site page."""
+    cols = [
+        ("Find skills", [(f"{root}index.html#jobs", "Popular jobs"), (f"{root}index.html#tech", "By technology"),
+                         (f"{root}compare.html", "Compare skills")]),
+        ("Learn", [(f"{root}guide.html", "Start here"), (f"{root}tokens.html", "Token costs"),
+                   (f"{root}results.html", "How well it works")]),
+        ("Check your own skills", [(f"{REPO_URL}#readme", "Command-line scanner"),
+                                   ("https://github.com/marketplace/actions/skillguard-skill-scan", "GitHub Action"),
+                                   ("https://pypi.org/project/skillguard-scanner/", "PyPI package")]),
+        ("Project", [(REPO_URL, "Source code"), (f"{REPO_URL}/blob/main/docs/write-up.md", "Write-up"),
+                     (f"{REPO_URL}/issues", "Report a problem")]),
+    ]
+    html_cols = "".join(f'<div><h4>{_e(t)}</h4>' + "".join(f'<a href="{_e(h)}">{_e(l)}</a>' for h, l in links) + '</div>'
+                        for t, links in cols)
+    built = f"Catalog data from {_e(generated)}. " if generated else ""
+    return (f'<footer class="sitefoot"><div class="fcols">{html_cols}</div><p class="sub">{built}SkillGuard is free and '
+            f'open source (MIT). The catalog links to skills and does not copy them.</p></footer>')
+
+
+def landing_body(catalog: Catalog, tasks, sections: list[str], top_techs: list[tuple], n_techs: int,
+                 charts: str) -> str:
+    """The home page as a landing page: one clear action per section, details further down."""
+    canon = catalog.canonical
+    blocked = sum(1 for e in canon if e.security.verdict == "block")
+    mirrors = len(catalog.entries) - len(canon)
+    med = _medians(canon)
+
+    hero = (
+        '<section class="hero-band"><div class="eyebrow">Free · open source · updated every week</div>'
+        '<h1>Find safe, useful skills for your AI agent</h1>'
+        f'<p class="lead">Skills teach Claude and other AI agents how to do a job. We checked {len(canon):,} of them for '
+        'security problems and measured what they cost, so you can pick a few good ones in minutes.</p>'
+        '<div class="bigsearch"><input type="search" id="q" placeholder="What do you want to do? Try: slides, Excel, '
+        'code review…" autocomplete="off" aria-label="Search jobs and technologies"><a class="btn primary" id="qall" '
+        'href="compare.html">Search all skills</a></div><p class="sub" id="qhint">Type a job or a tool, or pick one '
+        'below. Press Enter to open the first match.</p><div class="chips qres" id="qres"></div>'
+        '<div class="cta-row"><a class="btn" href="#jobs">Browse popular jobs</a><a class="btn" href="guide.html">New to '
+        'skills? Start here</a></div>'
+        f'<div class="trust"><span>{icon("shield", 16)}{len(canon):,} skills scanned</span>'
+        f'<span>{icon("chart", 16)}{blocked:,} blocked as unsafe</span>'
+        f'<span>{icon("coins", 16)}token cost for every skill</span></div></section>')
+
+    doors = [
+        ("search", "Find skills for a job", "Pick a job like making slides or reviewing code and get our best picks.",
+         "#jobs", "Browse jobs"),
+        ("compare", "Compare skills", "Put up to four skills side by side: safety, quality and token cost.",
+         "compare.html", "Open the compare tool"),
+        ("book", "Learn the basics", "What skills are, what they cost and how to install one, in five minutes.",
+         "guide.html", "Read the guide"),
+        ("shield", "Check your own skills", "Scan a skill folder on your computer, or every pull request on GitHub.",
+         "#own", "See how"),
+    ]
+    door_html = "".join(
+        f'<a class="card door" href="{h}"><span class="door-ic">{icon(i)}</span><h3>{_e(t)}</h3><p>{_e(d)}</p>'
+        f'<span class="go">{_e(go)} →</span></a>' for i, t, d, h, go in doors)
+
+    groups = "".join(
+        f'<div class="domain"><h3>{_e(g)}</h3><div class="chips">' + "".join(
+            f'<a class="chip task" href="{_e(h)}" data-s="{_e((label + " " + q).lower())}">{_e(label)}</a>'
+            for label, h, q in links) + '</div></div>' for g, links in tasks)
+
+    how = (
+        '<section class="band"><h2>How it works</h2><div class="howto">'
+        '<div><span class="num">1</span><h3>Search</h3><p>Type a job or a tool. Every page starts with up to three '
+        'best picks.</p></div>'
+        '<div><span class="num">2</span><h3>Check</h3><p><b>Safe to try</b>, <b>check before installing</b> or '
+        f'<b>do not install</b>, plus a <b>light, medium or heavy</b> token cost. A typical skill adds about '
+        f'{med["listing"]:.0f} tokens to every message.</p></div>'
+        '<div><span class="num">3</span><h3>Install</h3><p>Copy three commands: download the skill, scan it, move it '
+        'into your skills folder. Install two or three, not twenty.</p></div></div></section>')
+
+    pop = "".join(
+        f'<a class="chip" href="tech/{t.id}.html" data-s="{_e(" ".join([t.label.lower(), t.id, *t.aliases]))}">'
+        f'{_e(t.label)}<b>{n}</b></a>' for t, n in top_techs)
+    techs = (
+        f'<section id="tech"><h2>Browse by technology</h2><p class="sub">The most popular tools. Every technology has '
+        f'its own page with best picks and a full comparison.</p><div class="domain"><div class="chips">{pop}</div></div>'
+        f'<details class="alltech" id="alltech"><summary>Show all {n_techs} technologies by field</summary>'
+        f'<div class="techs">{"".join(sections)}</div></details></section>')
+
+    own = (
+        '<section class="band dev" id="own"><div><h2>Check your own skills</h2><p>Got a skill from somewhere else, or '
+        'writing your own? SkillGuard runs on your computer, free and offline.</p>'
+        '<pre>pip install skillguard-scanner\nskillguard scan path/to/skill</pre></div>'
+        '<div><h3>On every pull request</h3><p>Add the GitHub Action and each pull request gets a skill scan, a summary '
+        'and findings in code scanning.</p><a class="btn primary" '
+        'href="https://github.com/marketplace/actions/skillguard-skill-scan">Get the GitHub Action</a> '
+        f'<a class="btn" href="{REPO_URL}#readme">Read the docs</a></div></section>')
+
+    numbers = (
+        '<section><h2>The catalog in numbers</h2><div class="tiles">'
+        f'<div class="card tile"><div class="v">{len(canon):,}</div><div class="l">unique skills</div></div>'
+        f'<div class="card tile"><div class="v">{len(catalog.sources)}</div><div class="l">source repositories</div></div>'
+        f'<div class="card tile"><div class="v">{n_techs}</div><div class="l">technologies</div></div>'
+        f'<div class="card tile"><div class="v">{blocked:,}</div><div class="l">blocked by the security scan</div></div>'
+        f'<div class="card tile"><div class="v">{mirrors:,}</div><div class="l">copies folded into one</div></div>'
+        f'</div>{charts}<p class="sub" style="margin-top:12px">How well the scanner itself works: '
+        '<a href="results.html">see the results</a>.</p></section>')
+
+    return (f'{hero}<section><div class="doors">{door_html}</div></section>'
+            f'<section id="jobs"><h2>Popular jobs</h2><p class="sub">Start from what you want to get done.</p>'
+            f'<div class="tasks">{groups}</div></section>{how}{techs}{own}{numbers}')
 
 
 # --------------------------------------------------------------------- guide

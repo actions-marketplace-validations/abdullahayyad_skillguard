@@ -37,7 +37,7 @@ On the held-out test split, the latest release scores:
 | | Precision | Recall | F1 | False alarms |
 |---|---|---|---|---|
 | v0.1.0 | 67.8% | 38.0% | 48.7% | 15.4% |
-| v0.9.0 | 89.4% | 52.0% | 65.7% | 5.2% |
+| v0.10.0 | 89.4% | 52.0% | 65.7% | 5.2% |
 
 Rules are strong on attacks in code: cryptominers 96%, reverse shells 84%, data exfiltration 67%. They are weak on prompt injection reworded as normal instructions: role hijack 36%, goal hijacking 29%, content manipulation 0% (v0.8.0: 14%, 21%, 0%).
 

@@ -326,6 +326,7 @@ def to_html(cmp: Comparison, catalog: Catalog, site_root: str | None = None, hea
             f'from {len(catalog.sources)} repositories, built {_e(catalog.generated)}</div>'
             f'{top}{table if cmp.assessments else ""}{coll_html}{_matrix(cmp)}'
             f'{details if cmp.assessments else ""}{_method_note()}'
+            f'{site_pages.site_footer(site_root, catalog.generated) if in_site else ""}'
             f'{site_pages.compare_float(site_root) if in_site else ""}')
     return _page(f"{heading} compared · SkillGuard", body,
                  f"{cmp.total_matches} agent skills for {title} compared side by side: security verdict, token cost, "
@@ -347,14 +348,6 @@ def _method_note() -> str:
 # --------------------------------------------------------------------- site
 
 REPO_URL = "https://github.com/abdullahayyad/skillguard"
-
-
-def _site_footer(catalog: Catalog) -> str:
-    built = f"Data indexed {_e(catalog.generated)}. " if catalog.generated else ""
-    return (f'<footer class="sub">{built}Built with <a href="{REPO_URL}">SkillGuard</a>, an open-source scanner '
-            f'and catalog for agent skills. Compare skills on your own machine with '
-            f'<code>pip install skillguard-scanner</code> and <code>skillguard catalog show &lt;technology&gt;</code>.'
-            f'</footer>')
 
 
 def build_site(catalog: Catalog, out_dir: str | Path, min_skills: int = 1, limit: int = 25) -> int:
@@ -380,9 +373,6 @@ def build_site(catalog: Catalog, out_dir: str | Path, min_skills: int = 1, limit
             f'<a class="chip" href="tech/{t.id}.html" data-s="{_e(" ".join([t.label.lower(), t.id, *t.aliases]))}">'
             f'{_e(t.label)}<b>{n}</b></a>' for t, n in sorted(items, key=lambda x: -x[1]))
         sections.append(f'<div class="domain"><h2>{_e(DOMAINS[d])}</h2><div class="chips">{chips}</div></div>')
-    canon = catalog.canonical
-    blocked = sum(1 for e in canon if e.security.verdict == "block")
-    mirrors = len(catalog.entries) - len(canon)
     tech_pages = {t.id for t, _ in counts}
     tasks = site_pages.task_links(catalog, tech_pages)
     (out / "task").mkdir(exist_ok=True)
@@ -393,19 +383,15 @@ def build_site(catalog: Catalog, out_dir: str | Path, min_skills: int = 1, limit
                 page = to_html(cmp, catalog, site_root="../", heading=f"Skills to {label[0].lower()}{label[1:]}")
                 (out / href).write_text(page, encoding="utf-8")
                 pages += 1
-    steps, charts = site_pages.home_intro(catalog)
-    body = (f'{site_pages.nav("", "index.html")}{site_pages.home_top(catalog, tasks)}{steps}'
-            f'<h2>Browse by technology</h2><div class="techs">{"".join(sections)}</div>'
-            f'<h2>The catalog in numbers</h2><div class="tiles"><div class="card tile"><div class="v">{len(canon):,}</div><div class="l">unique skills</div></div>'
-            f'<div class="card tile"><div class="v">{mirrors:,}</div><div class="l">mirrored copies folded</div></div>'
-            f'<div class="card tile"><div class="v">{len(catalog.sources)}</div><div class="l">source repositories</div></div>'
-            f'<div class="card tile"><div class="v">{len(counts)}</div><div class="l">technologies covered</div></div>'
-            f'<div class="card tile"><div class="v">{blocked:,}</div><div class="l">blocked by the security scan</div></div></div>'
-            f'{charts}{_method_note()}{_site_footer(catalog)}')
-    (out / "index.html").write_text(_page("SkillGuard skill catalog", body,
-                                          "Find and compare agent skills for any technology."), encoding="utf-8")
+    charts = site_pages.home_charts(catalog)
+    body = (f'{site_pages.nav("", "index.html")}'
+            f'{site_pages.landing_body(catalog, tasks, sections, counts[:18], len(counts), charts)}'
+            f'{site_pages.site_footer("", catalog.generated)}')
+    (out / "index.html").write_text(_page("SkillGuard: find safe, useful skills for your AI agent", body,
+                                          "Find safe, useful agent skills for any job or technology: security "
+                                          "verdict, token cost and best picks for beginners."), encoding="utf-8")
 
-    footer = _method_note() + _site_footer(catalog)
+    footer = site_pages.site_footer("", catalog.generated)
     extra = {
         "guide.html": ("Start here: agent skills explained · SkillGuard", site_pages.guide_body(catalog),
                        "What agent skills are, what they cost in tokens, and how to pick and install safe ones."),
