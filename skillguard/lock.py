@@ -16,6 +16,8 @@ from __future__ import annotations
 import difflib
 import hashlib
 import json
+import os
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -23,7 +25,7 @@ from pathlib import Path
 from . import __version__
 from .insights import token_footprint
 from .models import Severity
-from .scanner import INSTRUCTION_EXTENSIONS, SKIP_DIRS, SkillScanner, parse_frontmatter
+from .scanner import ARCHIVE_EXTENSIONS, BINARY_EXTENSIONS, INSTRUCTION_EXTENSIONS, SkillScanner, parse_frontmatter
 
 LOCK_VERSION = 1
 DEFAULT_LOCK = "skillguard.lock.json"
@@ -32,13 +34,22 @@ VERDICT_RANK = {"pass": 0, "review": 1, "block": 2}
 MAX_DIFF_LINES = 80
 
 
+# Installed packages are hashed too: "nothing changed" must cover code the scan does not read.
+# Only folders that change on their own are left out.
+UNLOCKED_DIRS = {".git", "__pycache__"}
+
+
 def _files(root: Path) -> list[Path]:
+    """Files, plus links to folders (whose target can be swapped)."""
     return sorted(p for p in root.rglob("*")
-                  if p.is_file() and not set(p.relative_to(root).parts) & SKIP_DIRS)
+                  if (p.is_file() or p.is_symlink()) and not set(p.relative_to(root).parts) & UNLOCKED_DIRS)
 
 
 def _sha256(path: Path) -> str:
     h = hashlib.sha256()
+    if path.is_symlink() and not path.is_file():
+        h.update(b"link\0" + os.fsencode(os.readlink(path)))
+        return h.hexdigest()
     with path.open("rb") as fh:
         for chunk in iter(lambda: fh.read(65536), b""):
             h.update(chunk)
@@ -46,13 +57,18 @@ def _sha256(path: Path) -> str:
 
 
 def _is_script(rel: str) -> bool:
-    return Path(rel).suffix.lower() in SCRIPT_EXTENSIONS
+    """True for anything that can run. A program needs no extension: `bash setup` works."""
+    path = Path(rel)
+    suffix = path.suffix.lower()
+    if suffix in SCRIPT_EXTENSIONS | BINARY_EXTENSIONS | ARCHIVE_EXTENSIONS:
+        return True
+    return suffix == "" and not re.match(r"(licen[sc]e|copying|notice|authors|readme|changelog|\.)", path.name, re.IGNORECASE)
 
 
 def snapshot(skill_dir: str | Path) -> dict:
     """Everything needed to notice a later change, without storing the skill's text."""
     root = Path(skill_dir).resolve()
-    files = {str(p.relative_to(root)): _sha256(p) for p in _files(root)}
+    files = {p.relative_to(root).as_posix(): _sha256(p) for p in _files(root)}
     tree = hashlib.sha256("".join(f"{k}\0{v}\n" for k, v in sorted(files.items())).encode()).hexdigest()
     skill_md = root / "SKILL.md"
     meta = parse_frontmatter(skill_md.read_text(encoding="utf-8", errors="replace")) if skill_md.exists() else None

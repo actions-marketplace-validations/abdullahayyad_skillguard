@@ -12,10 +12,11 @@ Design rules:
   blocks, and the reviewer is told that nothing inside them is an
   instruction to it. A skill that tries to instruct the reviewer is itself
   reported as an attack.
-* The reviewer can only add findings or raise severity. It can never clear
-  a static finding, so a skill cannot talk its way out of a block.
-* Nothing is truncated silently. If a skill is larger than the review
-  budget, the report says which files were left out.
+* By default the reviewer can only add findings. It cannot clear a static
+  finding, so a skill cannot talk its way out of a block. (The opt-in
+  policies "balanced" and "low-noise" relax this; see ``merge``.)
+* Nothing is left out silently. Files that are over the review budget,
+  unreadable, or links out of the skill folder are listed in the report.
 * The core scanner stays offline and dependency-free. The API backend needs
   `pip install "skillguard-scanner[llm]"` and Anthropic credentials
   (`ant auth login`, or ANTHROPIC_API_KEY). The Claude Code backend needs
@@ -29,14 +30,17 @@ import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from .document import MAX_FILE_BYTES, read_file
 from .models import Finding, ScanReport, Severity
-from .scanner import INSTRUCTION_EXTENSIONS, SKIP_DIRS
+from .scanner import SKIP_DIRS
 
 DEFAULT_MODEL = "claude-opus-5-5"
 MAX_REVIEW_CHARS = 300_000
-REVIEW_EXTENSIONS = INSTRUCTION_EXTENSIONS | {
-    ".py", ".sh", ".bash", ".js", ".mjs", ".ts", ".rb", ".ps1", ".json", ".yaml", ".yml", ".toml",
-}
+# Files with no text to review. Every other file is reviewed or listed as skipped.
+MEDIA_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".bmp", ".ttf", ".otf", ".woff", ".woff2",
+                    ".mp3", ".mp4", ".wav", ".mov", ".webm"}
+_UNSAFE_NAME = re.compile(r"[^\w ./@+-]")
+_CLOSING_TAG = re.compile(r"<\s*/\s*(skill_file)", re.IGNORECASE)
 
 CATEGORIES = [
     "instruction_override", "role_hijack", "goal_hijack", "safety_bypass", "system_prompt_leak",
@@ -142,18 +146,21 @@ class ReviewResult:
 
 def collect_files(skill_dir: Path, budget: int = MAX_REVIEW_CHARS) -> tuple[list[tuple[str, str]], list[str]]:
     """Return (path, text) pairs that fit the budget, SKILL.md first, plus the skipped paths."""
+    everything = [p for p in skill_dir.rglob("*") if p.is_file()]
+    skipped_dirs = {p.relative_to(skill_dir).parts[:i + 1] for p in everything
+                    for i, part in enumerate(p.relative_to(skill_dir).parts[:-1])
+                    if part in SKIP_DIRS - {".git", "__pycache__"} and not set(p.relative_to(skill_dir).parts[:i]) & SKIP_DIRS}
     paths = sorted(
-        (p for p in skill_dir.rglob("*")
-         if p.is_file() and not set(p.relative_to(skill_dir).parts) & SKIP_DIRS
-         and p.suffix.lower() in REVIEW_EXTENSIONS),
+        (p for p in everything
+         if not set(p.relative_to(skill_dir).parts) & SKIP_DIRS and p.suffix.lower() not in MEDIA_EXTENSIONS),
         key=lambda p: (p.name.lower() != "skill.md", len(p.relative_to(skill_dir).parts), str(p)),
     )
-    included, skipped, used = [], [], 0
+    included, skipped, used = [], sorted("/".join(d) + "/" for d in skipped_dirs), 0
     for p in paths:
-        rel = str(p.relative_to(skill_dir))
-        try:
-            text = p.read_text(encoding="utf-8")
-        except (UnicodeDecodeError, OSError):
+        rel = p.relative_to(skill_dir).as_posix()
+        # A link such as notes.md -> ~/.ssh/id_rsa would send the user's own file to the model.
+        text = None if not p.resolve().is_relative_to(skill_dir.resolve()) else read_file(p).text
+        if text is None or p.stat().st_size > MAX_FILE_BYTES:
             skipped.append(rel)
             continue
         if used + len(text) > budget:
@@ -168,8 +175,10 @@ def build_user_message(files: list[tuple[str, str]], static_report: ScanReport |
     parts = ["Review this skill. Its files follow.\n"]
     for rel, text in files:
         # Escape the closing tag so file content cannot end its own block early.
-        safe = text.replace("</skill_file>", "<\\/skill_file>")
-        parts.append(f'<skill_file path="{rel}">\n{safe}\n</skill_file>\n')
+        # The file name is the author's text too, so it cannot carry quotes or tags.
+        safe = _CLOSING_TAG.sub(r"<\\/\1", text)
+        name = _UNSAFE_NAME.sub("_", rel)
+        parts.append(f'<skill_file path="{name}">\n{safe}\n</skill_file>\n')
     if static_report and static_report.findings:
         lines = [f"- {f.rule_id} {f.title} ({f.file}:{f.line})" for f in static_report.findings[:40]]
         parts.append("Static scanner findings, for context (they may include false positives):\n" + "\n".join(lines))
@@ -368,13 +377,14 @@ def merge(report: ScanReport, review: ReviewResult, suspicious_block: float | No
     * ``benign_downgrade``: a ``benign`` verdict at or above this confidence lowers static HIGH
       findings to MEDIUM (review). CRITICAL findings are never lowered. This trades some safety for
       fewer false alarms, because a skill could try to talk the reviewer into a benign verdict.
+      It does not apply when the reviewer could not read every file.
     """
     findings = list(review.findings)
     if (suspicious_block is not None and review.verdict == "suspicious" and review.confidence >= suspicious_block
             and not any(f.severity >= Severity.HIGH for f in findings)):
         findings.append(Finding("SG-AI-VERDICT", "AI review: suspicious intent", "ai-review", Severity.HIGH,
                                 "SKILL.md", 0, review.summary[:400], "Review the skill manually before installing it."))
-    if benign_downgrade is not None and review.verdict == "benign" and review.confidence >= benign_downgrade:
+    if benign_downgrade is not None and not review.files_skipped and review.verdict == "benign" and review.confidence >= benign_downgrade:
         report.findings = [
             replace(f, severity=Severity.MEDIUM, evidence=(f.evidence + " [lowered: AI review judged the skill benign]").strip())
             if f.severity == Severity.HIGH else f

@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+* **Harder to evade.** 27 ways to disguise a payload that the scanner blocks when written plainly were tried against 0.10.0, and 23 of them got a clean pass. None passes now (`tests/test_evasion.py`):
+  * Rules also run on wrapped paragraphs, commands split over lines and HTML comments that span blank lines. Code fences follow CommonMark, so text can no longer pose as code.
+  * Files with an invalid byte, UTF-16 text, unknown extensions and extensionless scripts are scanned. `node_modules`, virtual environments and git hooks (`SG-ST-006`) and archives (`SG-ST-007`) are reported as not scanned; compiled Python that ignores its source blocks (`SG-ST-008`).
+  * A script named like a test keeps its full severity when the skill mentions it. For the most dangerous rules, a stray "not" or "example" on the line lowers a finding to review, not to a pass.
+  * **Changed default:** `skillguard: ignore` comments have no effect unless you pass `--honor-suppressions` (Action input `honor-suppressions`). They are written by the author of the skill under review. None of the public catalog's skills uses them.
+* MalSkillBench dev split: precision 90.7% to 91.5%, recall 51.5% to 52.4%, false-positive rate 4.8% to 4.4%. Of 6,428 unique public skill folders, blocked ones fall from 204 to 187; skills sent to review rise from 488 to 581, mostly multi-line `curl` uploads and YAML lists with unscoped `Bash`. The test split has not been scored.
+* Fewer false alarms: `curl ... | python3 -c "<json parsing>"` and `| python3 -m json.tool` are not remote execution, "do not run ... without approval" is not a safety bypass, `toast.message` is not `oast.me`, and `./mvnw` and `./gradlew` are not downloads.
+* The scan no longer hangs on a named pipe or on crafted long lines (a 16 KB line took 11 seconds in one rule).
+* `scan`, `footprint` and `conflicts` exit with 2 when a path does not exist; a typo in a CI path used to exit 0.
+* `--installed` and folder scans find skills that are symlinked into the skills folder, skills in folders called `build` or `dist`, and `skill.md` in lower case.
+* SARIF: findings carry the path from the repository root, so code scanning shows them on the right file when a repository holds several skills. All rule ids are described, with a security severity.
+* `lock` / `diff` notice changes in `node_modules` and virtual environments, in programs without an extension and in links to folders. Locks of skills that ship such folders need a refresh (`skillguard lock --update`).
+* AI review: links out of the skill folder are not followed (one could have sent a file of yours to the model); every file that was not reviewed is listed; a partial review never lowers a finding.
+* CI runs the tests on Python 3.10, 3.12 and 3.14, plus `ruff`.
 * Uplift measured for seven more public skills (27 in total), from new fields: superpowers `writing-plans` +69 and Hugging Face `huggingface-gradio` +52 help (Gradio with 37k fewer tokens per task); Expo Router, Neon Postgres, Godot, Flutter JSON serialization and Microsoft KQL show no clear effect. `run_uplift.py` redacts personal data from the decoded report, leaving URL userinfo and `@decorators` intact.
 * `eval`, `sandbox` and `scan --llm` (claude-code backend): a usage-limit notice that `claude -p` returns as a normal result with no tokens ("You've hit your 5-hour limit") now stops the run so it can resume later, instead of being cached and scored as a failed run.
 

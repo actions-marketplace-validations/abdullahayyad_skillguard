@@ -18,6 +18,9 @@ inputs:
   lock:
     description: Optional lock file written by `skillguard lock`. When set, the job also fails on risky changes to locked skills.
     default: ""
+  honor-suppressions:
+    description: 'Apply "skillguard: ignore" comments ("true" or "false"). Only for repositories whose skills you write yourself.'
+    default: "false"
   python-version:
     description: Python version used to run SkillGuard.
     default: "3.12"
@@ -48,10 +51,11 @@ runs:
       shell: bash
       env:
         SCAN_PATH: ${{ inputs.path }}
+        HONOR: ${{ inputs.honor-suppressions }}
       run: |
         # Exit code 1 only means "findings at or above high"; the threshold is applied in the last step.
         # Any other non-zero code is a real error and stops the job.
-        report() { skillguard scan "$SCAN_PATH" --format "$1" || [ $? -eq 1 ]; }
+        report() { skillguard scan "$SCAN_PATH" $([ "$HONOR" = true ] && echo --honor-suppressions) --format "$1" || [ $? -eq 1 ]; }
         report markdown >> "$GITHUB_STEP_SUMMARY"
         report sarif > "$RUNNER_TEMP/skillguard.sarif"
         report json > "$RUNNER_TEMP/skillguard.json"
@@ -85,8 +89,9 @@ runs:
       env:
         SCAN_PATH: ${{ inputs.path }}
         FAIL_ON: ${{ inputs.fail-on }}
+        HONOR: ${{ inputs.honor-suppressions }}
       run: |
-        if ! skillguard scan "$SCAN_PATH" --min-severity "$FAIL_ON" --fail-on "$FAIL_ON" --no-color; then
+        if ! skillguard scan "$SCAN_PATH" $([ "$HONOR" = true ] && echo --honor-suppressions) --min-severity "$FAIL_ON" --fail-on "$FAIL_ON" --no-color; then
           echo "::error title=SkillGuard::A skill has a finding at or above '$FAIL_ON'. See the job summary."
           exit 1
         fi

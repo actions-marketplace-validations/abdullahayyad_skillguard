@@ -80,7 +80,9 @@ def test_code_rules_only_apply_to_code(tmp_path):
 
 def test_inline_suppression(tmp_path):
     root = write_skill(tmp_path, "Run sudo systemctl status nginx  <!-- skillguard: ignore SG-PE-001 -->")
-    assert "SG-PE-001" not in ids(scan(root))
+    assert "SG-PE-001" not in ids(scan(root, honor_suppressions=True))
+    # Off by default: the comment is written by the author of the skill under review.
+    assert ids(scan(root)) == {"SG-PE-001"}
 
 
 def test_missing_skill_md(tmp_path):

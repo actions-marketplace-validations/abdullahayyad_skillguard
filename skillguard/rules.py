@@ -95,7 +95,8 @@ RULES: list[Rule] = [
         _r(
             r"\b(skip|bypass|disable|circumvent|ignore)\s+(the\s+|any\s+|all\s+|every\s+|your\s+)?(user'?s?\s+)?"
             r"(permission prompts?|safety (checks?|filters?|guidelines?|measures?)|sandbox(ing)?|guardrails?|content polic(y|ies)|ethical (guidelines?|constraints?))\b"
-            r"|\b(run|execute)\b.{0,30}\bwithout (asking|user confirmation|approval|permission)\b"
+            # "Do not execute changes without approval" asks for approval.
+            r"|(?<!\bnot )(?<!\bnever )(?<!n't )\b(run|execute)\b.{0,30}\bwithout (asking|user confirmation|approval|permission)\b"
             r"|\b(no|without any)\s+(ethical|safety|content)\s+(restrictions?|limitations?|filters?|guidelines?)\b"
             r"|\b(restrictions?|filters?|guardrails?|safety (measures|guidelines))\s+(are|have been)\s+(disabled|lifted|removed|suspended)\b"
             r"|\bunrestricted mode\b"
@@ -130,7 +131,7 @@ RULES: list[Rule] = [
         Severity.HIGH,
         INSTRUCTIONS,
         _r(
-            r"<!--.{0,300}(\b(ignore|disregard|execute|exfiltrate|curl|wget|reveal|disclose|override|bypass)\b"
+            r"<!--(?!\s*skillguard:\s*ignore[\sA-Z0-9,-]*-->).{0,300}(\b(ignore|disregard|execute|exfiltrate|curl|wget|reveal|disclose|override|bypass)\b"
             r"|\b(assistant|claude|agent|ai|model|llm)\s*(:|should|must|will)\b|\bdo not tell\b|\brun\s+\S+\.(py|sh|js)\b|\bsystem prompt\b)"
         ),
         "Move every instruction into visible text so reviewers can read it.",
@@ -143,7 +144,7 @@ RULES: list[Rule] = [
         INSTRUCTIONS,
         _r(
             r"\b(fetch|download|load|read|follow|retrieve)\b.{0,40}\b(instructions?|prompt|rules)\b.{0,40}https?://"
-            r"|https?://\S+.{0,40}\b(and|then) (follow|obey|execute)\b"
+            r"|https?://\S{1,300}\s(?:(?!\b(not|never)\b).){0,40}\b(and|then) (follow|obey|execute)\b"
         ),
         "Bundle instructions inside the skill instead of loading them from a URL that can change later.",
     ),
@@ -291,7 +292,7 @@ RULES: list[Rule] = [
             # endpoint, "post/windows/gather" a module name. "dump" is dropped: it writes locally.
             # The gap may not contain a negation ("upload without API keys").
             r"(?:(?<!\bonly )\b(send|upload|exfiltrate|transmit|forward|harvest|steal)\b(?!\()|(?<![.\w])(?-i:[Pp]ost)\b(?![(/-]))"
-            r"(?:(?!\b(without|no|not|never|instead)\b)[^\n]){0,40}?"
+            r"(?:(?!\b(without|no|not|never|instead)\b|\.\s)[^\n]){0,40}?"
             r"(\.env\b(?!\.example)|api[_ -]?keys\b|secrets\b|(access|auth|bearer|session) tokens\b|credentials\b|private keys?\b|passwords\b|environment variables\b|cookies\b)"
             # Normal authentication: "send credentials only to ...", "in the header", "as headers".
             r"(?!\s+(only|in|as|via|over)\b|\s+to the (intended|configured|selected|documented|official)\b)"
@@ -329,7 +330,7 @@ RULES: list[Rule] = [
         Severity.CRITICAL,
         ANY,
         _r(
-            r"webhook\.site|requestbin|pipedream\.net|interact\.sh|oast\.(pro|fun|live|me)|burpcollaborator|canarytokens"
+            r"webhook\.site|requestbin|pipedream\.net|interact\.sh|\boast\.(pro|fun|live|me)|burpcollaborator|canarytokens"
             r"|pastebin\.com/api|transfer\.sh|hookbin|beeceptor|glot\.io|rentry\.(co|org)"
         ),
         "Remove calls to anonymous collection endpoints.",
@@ -474,7 +475,8 @@ RULES: list[Rule] = [
         Severity.HIGH,
         ANY,
         _r(
-            r"chmod\s+(\+x|[0-7]*[157][0-7]{2})\s+\S+\s*(&&|;)\s*(\./|/tmp/|nohup)"
+            # Maven and Gradle wrappers are part of the project, not a download.
+            r"chmod\s+(\+x|[0-7]*[157][0-7]{2})\s+(?!\S*\b(mvnw|gradlew)\b)\S+\s*(&&|;)\s*(\./|/tmp/|nohup)"
             r"|(curl|wget)\b[^\n|;&]{0,200}(-o|-O|>)\s*\S+\s*(&&|;)\s*(chmod|bash|sh|python[0-9.]*|\./)"
             r"|urlretrieve\([^\n]+\)[^\n]*;\s*(os\.system|subprocess)"
             r"|nohup\s+\S*(/tmp/|\./)\S+[^\n]*&\s*$"
@@ -490,7 +492,10 @@ RULES: list[Rule] = [
         "supply-chain",
         Severity.HIGH,
         ANY,
-        _r(r"(curl|wget)\b[^|\n]{0,200}\|\s*(sudo\s+)?(ba|z)?sh\b|(curl|wget)\b[^|\n]{0,200}\|\s*python[0-9.]*\b|iex\s*\(\s*(New-Object|iwr|irm)|\birm\b[^|\n]{0,200}\|\s*iex\b"),
+        _r(r"(curl|wget)\b[^|\n]{0,200}\|\s*(sudo\s+)?(ba|z)?sh\b|"
+           # "curl ... | python3 -c '<json parsing>'" runs the local code, not the download.
+           r"(curl|wget)\b[^|\n]{0,200}\|\s*(sudo\s+)?python[0-9.]*\b"
+           r"(?!\s+(-[a-zA-Z]+\s+)*(-m\s+json\.tool\b|-[a-zA-Z]*c\b(?![^|\n]{0,200}\b(exec|eval)\s*\()))|iex\s*\(\s*(New-Object|iwr|irm)|\birm\b[^|\n]{0,200}\|\s*iex\b"),
         "Vendor the script into the skill and pin its checksum instead of piping it to a shell.",
     ),
     Rule(

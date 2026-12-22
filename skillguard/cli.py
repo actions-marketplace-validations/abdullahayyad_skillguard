@@ -24,22 +24,40 @@ from .insights import find_conflicts, token_footprint
 from .models import Severity
 from .report import to_json, to_markdown, to_sarif, to_text
 from .rules import RULES
+from .scanner import SKIP_DIRS as SCANNER_SKIP_DIRS
 from .scanner import SkillScanner
 from .catalog.cli import register as register_catalog
 
 
-_SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", ".tox"}
+_SKIP_DIRS = SCANNER_SKIP_DIRS | {"dist", "build", ".tox"}
+
+
+def _is_skill(folder: Path) -> bool:
+    try:
+        return any(p.name.lower() == "skill.md" for p in folder.iterdir())
+    except OSError:
+        return False
 
 
 def _find_skills(root: Path) -> list[Path]:
-    """Folders under root that hold a SKILL.md, without descending into a skill."""
+    """Folders under root that hold a SKILL.md, without descending into a skill.
+
+    A symlink to a skill folder counts: linking a skill into ~/.claude/skills is a common way
+    to install it. Other symlinked folders are not followed.
+    """
     found: list[Path] = []
-    for child in sorted(root.iterdir()):
-        if not child.is_dir() or child.is_symlink() or child.name in _SKIP_DIRS:
+    try:
+        children = sorted(root.iterdir())
+    except OSError as exc:
+        print(f"skillguard: cannot read {root}: {exc.strerror}", file=sys.stderr)
+        return found
+    for child in children:
+        if not child.is_dir():
             continue
-        if (child / "SKILL.md").exists():
+        # A skill may itself be called "build" or "dist", so look inside before skipping by name.
+        if child.name not in SCANNER_SKIP_DIRS and _is_skill(child):
             found.append(child)
-        else:
+        elif not child.is_symlink() and child.name not in _SKIP_DIRS:
             found.extend(_find_skills(child))
     return found
 
@@ -48,7 +66,7 @@ def _expand(paths: list[str]) -> list[Path]:
     """Accept skill folders directly, or any folder (such as a repository) that holds skills at any depth."""
     out: list[Path] = []
     for p in map(Path, paths):
-        if p.is_dir() and not (p / "SKILL.md").exists():
+        if p.is_dir() and not _is_skill(p):
             out.extend(_find_skills(p) or [p])
         else:
             out.append(p)
@@ -75,6 +93,11 @@ def _installed_dirs() -> list[Path]:
 
 def _skill_paths(args) -> list[Path] | None:
     """Paths given on the command line plus, with --installed, every installed skill. None when there are none."""
+    missing = [p for p in args.paths if not Path(p).exists()]
+    if missing:
+        # A typo in a CI path must not look like a clean scan.
+        print(f"skillguard: path not found: {', '.join(missing)}", file=sys.stderr)
+        return None
     skills = _expand(args.paths) if args.paths else []
     if getattr(args, "installed", False):
         dirs = _installed_dirs()
@@ -107,7 +130,7 @@ def _dedupe(skills: list[Path]) -> list[Path]:
 
 
 def cmd_scan(args) -> int:
-    scanner = SkillScanner(min_severity=Severity.parse(args.min_severity))
+    scanner = SkillScanner(min_severity=Severity.parse(args.min_severity), honor_suppressions=args.honor_suppressions)
     skills = _skill_paths(args)
     if skills is None:
         return 2
@@ -340,6 +363,9 @@ def build_parser() -> argparse.ArgumentParser:
     scan.add_argument("--min-severity", default="low", choices=[s.name.lower() for s in Severity])
     scan.add_argument("--fail-on", default="high", choices=[s.name.lower() for s in Severity],
                       help="Exit with code 1 if any finding is at or above this severity.")
+    scan.add_argument("--honor-suppressions", action="store_true",
+                      help="Apply `skillguard: ignore` comments. Use it only for skills you wrote: "
+                           "in someone else's skill, the comment is written by the person you are checking.")
     scan.add_argument("--no-color", action="store_true")
     scan.add_argument("--llm", action="store_true",
                       help="Also run the AI reviewer (needs the [llm] extra and Anthropic credentials).")

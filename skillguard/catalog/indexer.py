@@ -21,6 +21,7 @@ from pathlib import Path
 from ..insights import estimate_tokens, token_footprint
 from ..models import Severity
 from ..scanner import SKIP_DIRS, SkillScanner
+from ..scanner import frontmatter_fields as parse_frontmatter
 from .classify import classify
 from .models import Catalog, Entry, Security, TokenCost
 
@@ -44,40 +45,6 @@ SPDX_HINTS = [
     ("Unlicense", r"this is free and unencumbered software"),
     ("Proprietary", r"all rights reserved|proprietary"),
 ]
-
-
-def parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
-    """Parse SKILL.md frontmatter, including folded (>) and literal (|) block scalars.
-
-    Returns (fields, body). Only top-level string fields are kept, which is
-    all the catalog needs.
-    """
-    match = FRONTMATTER.match(text)
-    if not match:
-        return {}, text
-    fields: dict[str, str] = {}
-    lines = match.group(1).splitlines()
-    i = 0
-    while i < len(lines):
-        raw = lines[i]
-        i += 1
-        if not raw or raw[0] in " \t#" or ":" not in raw:
-            continue
-        key, _, value = raw.partition(":")
-        key, value = key.strip().lower(), value.strip()
-        block: list[str] = []
-        while i < len(lines) and (not lines[i].strip() or lines[i][0] in " \t"):
-            block.append(lines[i].strip())
-            i += 1
-        if value[:1] in {">", "|"} or (not value and block):
-            joiner = "\n" if value[:1] == "|" else " "
-            value = joiner.join(b for b in block if b).strip()
-        elif block and not value.startswith(("[", "{")):
-            value = " ".join([value, *[b for b in block if b]])  # plain multi-line scalar
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
-            value = value[1:-1]
-        fields[key] = value.strip()
-    return fields, text[match.end():]
 
 
 def detect_license(declared: str | None, *dirs: Path) -> str | None:

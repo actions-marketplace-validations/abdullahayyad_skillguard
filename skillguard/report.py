@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
+from pathlib import Path
+from urllib.parse import quote
 
 from . import __version__
 from .models import ScanReport, Severity
@@ -96,17 +99,47 @@ def to_json(report: ScanReport, footprint=None) -> str:
     return json.dumps(data, indent=2)
 
 
-def to_sarif(reports: list[ScanReport]) -> str:
+def _sarif_uri(report: ScanReport, file: str, base: Path) -> str:
+    """Path of a finding relative to the folder the scan ran in, as code scanning needs it.
+
+    Without the skill's own folder, findings of every skill would land on one "SKILL.md".
+    """
+    root = Path(report.skill_path)
+    if root.is_file():
+        root = root.parent
+    path = root / "SKILL.md" if file == "." else root / file
+    # normpath, not resolve: a finding about a symlink belongs to the link, not to its target.
+    path = Path(os.path.normpath(path))
+    return quote(path.relative_to(base).as_posix()) if path.is_relative_to(base) else path.as_uri()
+
+
+# GitHub sorts code scanning alerts by this number.
+_SECURITY_SEVERITY = {Severity.CRITICAL: "9.5", Severity.HIGH: "8.0", Severity.MEDIUM: "5.0", Severity.LOW: "2.0", Severity.INFO: "0.0"}
+
+
+def to_sarif(reports: list[ScanReport], base: Path | None = None) -> str:
+    base = (base or Path.cwd()).resolve()
     rules_meta = [
         {
             "id": r.id,
             "name": r.title,
             "shortDescription": {"text": r.title},
             "help": {"text": r.remediation},
-            "properties": {"category": r.category, "severity": r.severity.name.lower()},
+            "properties": {"category": r.category, "severity": r.severity.name.lower(),
+                           "security-severity": _SECURITY_SEVERITY[r.severity], "tags": ["security", r.category]},
         }
         for r in RULES
     ]
+    # Structure, capability-chain, dependency and AI findings are not line rules; describe the ones that occur.
+    known = {r.id for r in RULES}
+    for f in (f for report in reports for f in report.findings):
+        if f.rule_id not in known:
+            known.add(f.rule_id)
+            rules_meta.append({"id": f.rule_id, "name": f.title, "shortDescription": {"text": f.title},
+                               "help": {"text": f.remediation},
+                               "properties": {"category": f.category, "severity": f.severity.name.lower(),
+                                              "security-severity": _SECURITY_SEVERITY[f.severity],
+                                              "tags": ["security", f.category]}})
     results = []
     for report in reports:
         for f in report.findings:
@@ -118,7 +151,7 @@ def to_sarif(reports: list[ScanReport]) -> str:
                     "locations": [
                         {
                             "physicalLocation": {
-                                "artifactLocation": {"uri": f.file},
+                                "artifactLocation": {"uri": _sarif_uri(report, f.file, base)},
                                 "region": {"startLine": max(1, f.line)},
                             }
                         }

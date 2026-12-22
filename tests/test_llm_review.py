@@ -164,7 +164,7 @@ def test_claude_code_backend_auth_error_is_not_a_refusal(tmp_path):
 
 def test_merge_policies(tmp_path):
     from skillguard.llm_review import ReviewResult, merge
-    from skillguard.models import Finding, ScanReport, Severity
+    from skillguard.models import Finding, Severity
     from skillguard.scanner import SkillScanner
 
     import itertools

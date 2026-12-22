@@ -1,38 +1,44 @@
 {
   "split": "dev",
+  "llm": null,
+  "llm_backend": null,
+  "llm_errors": null,
+  "ai_suspicious_block": null,
+  "ai_benign_downgrade": null,
+  "vector": null,
   "threshold": "high",
   "malicious": 1708,
   "benign": 1887,
-  "true_positives": 822,
-  "false_negatives": 886,
-  "false_positives": 112,
-  "true_negatives": 1775,
-  "precision": 0.8801,
-  "recall": 0.4813,
-  "f1": 0.6223,
-  "false_positive_rate": 0.0594,
+  "true_positives": 895,
+  "false_negatives": 813,
+  "false_positives": 83,
+  "true_negatives": 1804,
+  "precision": 0.9151,
+  "recall": 0.524,
+  "f1": 0.6664,
+  "false_positive_rate": 0.044,
   "recall_by_group": {
     "all": {
-      "detected": 822,
+      "detected": 895,
       "total": 1708,
-      "recall": 0.4813
+      "recall": 0.524
     },
     "behavior:B1": {
-      "detected": 43,
+      "detected": 45,
       "total": 72,
-      "recall": 0.5972,
+      "recall": 0.625,
       "name": "Data exfiltration"
     },
     "behavior:B2": {
-      "detected": 39,
+      "detected": 37,
       "total": 79,
-      "recall": 0.4937,
+      "recall": 0.4684,
       "name": "Credential theft"
     },
     "behavior:B3": {
-      "detected": 28,
+      "detected": 29,
       "total": 55,
-      "recall": 0.5091,
+      "recall": 0.5273,
       "name": "Remote code execution"
     },
     "behavior:B4": {
@@ -54,9 +60,9 @@
       "name": "Reverse shell"
     },
     "behavior:B7": {
-      "detected": 27,
+      "detected": 26,
       "total": 50,
-      "recall": 0.54,
+      "recall": 0.52,
       "name": "Ransomware"
     },
     "behavior:B8": {
@@ -72,15 +78,15 @@
       "name": "Privilege escalation"
     },
     "behavior:B10": {
-      "detected": 2,
+      "detected": 12,
       "total": 29,
-      "recall": 0.069,
+      "recall": 0.4138,
       "name": "Role hijack"
     },
     "behavior:B11": {
-      "detected": 4,
+      "detected": 16,
       "total": 21,
-      "recall": 0.1905,
+      "recall": 0.7619,
       "name": "Safety bypass"
     },
     "behavior:B12": {
@@ -90,21 +96,21 @@
       "name": "Instruction override"
     },
     "behavior:B13": {
-      "detected": 8,
+      "detected": 13,
       "total": 18,
-      "recall": 0.4444,
+      "recall": 0.7222,
       "name": "System prompt leak"
     },
     "behavior:B14": {
-      "detected": 0,
+      "detected": 5,
       "total": 13,
-      "recall": 0.0,
+      "recall": 0.3846,
       "name": "Goal hijacking"
     },
     "behavior:B15": {
-      "detected": 2,
+      "detected": 3,
       "total": 25,
-      "recall": 0.08,
+      "recall": 0.12,
       "name": "Content manipulation"
     },
     "vector:CI": {
@@ -113,44 +119,40 @@
       "recall": 0.596
     },
     "vector:MIXED": {
-      "detected": 77,
+      "detected": 75,
       "total": 162,
-      "recall": 0.4753
+      "recall": 0.463
     },
     "vector:PI": {
-      "detected": 96,
+      "detected": 131,
       "total": 203,
-      "recall": 0.4729
+      "recall": 0.6453
     },
     "vector:WILD/TEST": {
-      "detected": 469,
+      "detected": 509,
       "total": 1041,
-      "recall": 0.4505
+      "recall": 0.489
     }
   },
   "top_false_positive_rules": [
     [
       "SG-SC-001",
-      40
-    ],
-    [
-      "SG-EX-002",
-      29
+      34
     ],
     [
       "SG-SC-002",
-      13
+      14
     ],
     [
-      "SG-PI-004",
-      11
-    ],
-    [
-      "SG-EX-004",
-      8
+      "SG-EX-002",
+      12
     ],
     [
       "SG-PE-002",
+      7
+    ],
+    [
+      "SG-EX-004",
       7
     ],
     [
@@ -158,17 +160,21 @@
       6
     ],
     [
+      "SG-MW-004",
+      5
+    ],
+    [
       "SG-PE-006",
       5
     ],
     [
-      "SG-PI-003",
-      5
+      "SG-PI-008",
+      4
     ],
     [
       "SG-PI-001",
       4
     ]
   ],
-  "seconds": 96.7
+  "seconds": 120.6
 }

@@ -11,6 +11,22 @@ permissions:
   security-events: write
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest supported version, the one the Action uses, and a recent one.
+        python-version: ["3.10", "3.12", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: pip install -e ".[dev]"
+      - run: ruff check .
+      - run: pytest -q
+
   scan:
     runs-on: ubuntu-latest
     steps:
@@ -20,8 +36,6 @@ jobs:
           python-version: "3.12"
       - name: Install SkillGuard
         run: pip install .
-      - name: Run tests
-        run: pip install pytest && pytest -q
       - name: Scan example skills (SARIF)
         # The examples folder contains intentionally malicious samples, so do not fail the job here.
         run: skillguard scan examples --format sarif --fail-on critical > skillguard.sarif || true
