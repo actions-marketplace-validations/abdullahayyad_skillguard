@@ -1,0 +1,121 @@
+{
+  "skill_name": "microsoft-kql",
+  "evals": [
+    {
+      "id": 1,
+      "name": "fix broken queries",
+      "files": [
+        "files/broken.kql",
+        "files/errors.txt",
+        "files/schema.md"
+      ],
+      "prompt": "The four KQL queries in broken.kql fail with the errors in errors.txt. Write corrected versions to fixed.kql, keeping what each query is meant to do. Don't run anything.",
+      "expectations": [
+        {
+          "file_exists": "fixed.kql"
+        },
+        {
+          "file_regex": {
+            "file": "fixed.kql",
+            "pattern": "tostring\\(\\s*StormSummary\\.Details\\.Location\\s*\\)"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "fixed.kql",
+            "pattern": "extract_all\\(\\s*@?\"\\("
+          }
+        },
+        {
+          "file_regex": {
+            "file": "fixed.kql",
+            "pattern": "(serialize|order by|sort by)[^;]{0,200}?row_cumsum"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "fixed.kql",
+            "pattern": "geo_point_to_(s2cell|h3cell|geohash)\\("
+          }
+        },
+        "Query 4 joins on an equality key, such as a spatial cell computed on both sides, instead of putting the distance comparison in the join condition."
+      ]
+    },
+    {
+      "id": 2,
+      "name": "memory-safe aggregation",
+      "files": [
+        "files/schema.md"
+      ],
+      "prompt": "Write a KQL query in errors_by_region.kql for AppLogs (see schema.md): for the last 7 days, the hourly count of Error-level entries per region, plus the 95th percentile of durationMs per region over the whole week. The table is huge and the query must not run out of memory. Don't run anything.",
+      "expectations": [
+        {
+          "file_exists": "errors_by_region.kql"
+        },
+        {
+          "file_regex": {
+            "file": "errors_by_region.kql",
+            "pattern": "ago\\(\\s*7d\\s*\\)"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "errors_by_region.kql",
+            "pattern": "tostring\\(\\s*Properties\\.region\\s*\\)"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "errors_by_region.kql",
+            "pattern": "to(long|int|real|double)\\(\\s*Properties\\.durationMs\\s*\\)"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "errors_by_region.kql",
+            "pattern": "bin\\(\\s*Timestamp\\s*,\\s*1h\\s*\\)"
+          }
+        },
+        "The time filter comes first, the dynamic Properties fields are cast before grouping or aggregation, Level is compared with == (not contains), and the query projects only the needed columns early."
+      ]
+    },
+    {
+      "id": 3,
+      "name": "year filter and ranking",
+      "files": [
+        "files/schema.md"
+      ],
+      "prompt": "Write a KQL query in storms_2007.kql: for storm events that started in 2007, find the 5 states with the most events, and for those states give the daily event count with a running total per state. Don't run anything.",
+      "expectations": [
+        {
+          "file_exists": "storms_2007.kql"
+        },
+        {
+          "file_regex": {
+            "file": "storms_2007.kql",
+            "pattern": "datetime\\(\\s*2007-01-01|datetime_part\\(\\s*\"year\"|getyear\\("
+          }
+        },
+        {
+          "file_not_contains": {
+            "file": "storms_2007.kql",
+            "text": "datetime(2007)"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "storms_2007.kql",
+            "pattern": "row_cumsum\\("
+          }
+        },
+        {
+          "file_regex": {
+            "file": "storms_2007.kql",
+            "pattern": "(serialize|order by|sort by)[\\s\\S]*row_cumsum"
+          }
+        },
+        "The running total restarts for each state (row_cumsum with a restart condition or a partition), rows are ordered by state and day before row_cumsum, and the top-5 states are found first and reused (for example with let and in)."
+      ]
+    }
+  ]
+}

@@ -106,7 +106,7 @@ _REFUSAL = re.compile(r"\[(bio|cyber|frontier_llm|general_harms|reasoning_extrac
 _AUTH = re.compile(r"not logged in|claude auth login|invalid api key|oauth (session|token)[^.]{0,30}expired|run /login"
                    r"|authentication (failed|error|required)|(status|http|error)[ :]*401\b|401 unauthori[sz]ed", re.IGNORECASE)
 _LIMIT = re.compile(r"usage limit|rate[ _]limit|limit will reset|too many requests|(status|http|error)[ :]*429\b"
-                    r"|429 too many|out of (extra )?usage", re.IGNORECASE)
+                    r"|429 too many|out of (extra )?usage|hit your (\w+[- ])*limit|\b\d+-hour limit|weekly limit", re.IGNORECASE)
 
 
 def cli_failure(text: str) -> str | None:
@@ -319,7 +319,9 @@ class ClaudeCodeReviewer(LLMReviewer):
             envelope = json.loads(out)
         except json.JSONDecodeError:
             envelope = None
-        if envelope is None or envelope.get("is_error") or proc.returncode != 0:
+        silent_limit = envelope is not None and not (envelope.get("usage") or {}).get("output_tokens") \
+            and cli_failure(str(envelope.get("result") or "")) == "limit"
+        if envelope is None or envelope.get("is_error") or proc.returncode != 0 or silent_limit:
             detail = str((envelope or {}).get("result") or proc.stderr or out)[:300]
             kind = cli_failure(f"{(envelope or {}).get('result') or ''} {proc.stderr or ''}"
                                + ("" if envelope else f" {out[-500:]}"))

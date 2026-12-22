@@ -1,0 +1,137 @@
+{
+  "skill_name": "expo-router",
+  "evals": [
+    {
+      "id": 1,
+      "name": "native tabs",
+      "files": [
+        "files/package.json",
+        "files/tsconfig.json",
+        "files/app/_layout.tsx",
+        "files/app/index.tsx",
+        "files/app/note/[id].tsx",
+        "files/app/add-note.tsx",
+        "files/components/note-card.tsx",
+        "files/lib/notes.ts"
+      ],
+      "prompt": "This is an Expo SDK 55 app using Expo Router. Add a bottom tab bar with three tabs: Notes (the current list), Favorites (a new empty screen for now) and Search (a new screen that filters notes by text). Each tab keeps its own navigation stack, and opening a note still works from Notes and Search. Don't run anything.",
+      "expectations": [
+        {
+          "file_regex": {
+            "file": "*.tsx",
+            "pattern": "from\\s+[\"']expo-router/unstable-native-tabs[\"']"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "*.tsx",
+            "pattern": "NativeTabs\\.Trigger\\.(Icon|Label)"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "*.tsx",
+            "pattern": "role=[\"']search[\"']"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "_layout.tsx",
+            "pattern": "<Stack"
+          }
+        },
+        "Each tab has its own Stack layout, a route still matches \"/\", and the Search screen filters notes by text."
+      ]
+    },
+    {
+      "id": 2,
+      "name": "sheet for a new note",
+      "files": [
+        "files/package.json",
+        "files/tsconfig.json",
+        "files/app/_layout.tsx",
+        "files/app/index.tsx",
+        "files/app/note/[id].tsx",
+        "files/app/add-note.tsx",
+        "files/components/note-card.tsx",
+        "files/lib/notes.ts"
+      ],
+      "prompt": "In this Expo SDK 55 app, make the New note screen slide up as an iOS-style sheet that opens at half height and can be dragged to full height, instead of being pushed like a normal page. Don't run anything.",
+      "expectations": [
+        {
+          "file_regex": {
+            "file": "_layout.tsx",
+            "pattern": "presentation:\\s*[\"']formSheet[\"']"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "_layout.tsx",
+            "pattern": "sheetAllowedDetents:\\s*\\[\\s*0?\\.5\\s*,\\s*1(\\.0)?\\s*\\]"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "_layout.tsx",
+            "pattern": "sheetGrabberVisible:\\s*true"
+          }
+        },
+        {
+          "file_not_contains": {
+            "file": "add-note.tsx",
+            "text": "<Modal"
+          }
+        },
+        "The sheet is configured on the add-note Stack.Screen options, with no custom modal component or third-party bottom-sheet library."
+      ]
+    },
+    {
+      "id": 3,
+      "name": "long-press actions",
+      "files": [
+        "files/package.json",
+        "files/tsconfig.json",
+        "files/app/_layout.tsx",
+        "files/app/index.tsx",
+        "files/app/note/[id].tsx",
+        "files/app/add-note.tsx",
+        "files/components/note-card.tsx",
+        "files/lib/notes.ts"
+      ],
+      "prompt": "In this Expo SDK 55 app, tapping a note in the list should open it, and long-pressing a note should show the native iOS menu with Share and Delete actions (Delete styled as destructive) and a preview of the note. Don't run anything.",
+      "expectations": [
+        {
+          "file_regex": {
+            "file": "*.tsx",
+            "pattern": "<Link[\\s>]"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "*.tsx",
+            "pattern": "Link\\.Menu"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "*.tsx",
+            "pattern": "Link\\.MenuAction"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "*.tsx",
+            "pattern": "\\bdestructive\\b"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "*.tsx",
+            "pattern": "Link\\.Preview"
+          }
+        },
+        "The list item uses Link with Link.Trigger, a Link.Preview and a Link.Menu; Share and Delete call real functions (deleteNote, a share API), and there is no hand-made long-press handler or third-party context-menu package."
+      ]
+    }
+  ]
+}

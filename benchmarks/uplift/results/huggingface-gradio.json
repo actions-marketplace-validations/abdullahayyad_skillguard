@@ -1,0 +1,937 @@
+{
+  "skill": "huggingface-gradio",
+  "settings": {
+    "model": "claude-opus-5-5",
+    "effort": "medium",
+    "trials": 3,
+    "tools": [
+      "Read",
+      "Write",
+      "Edit",
+      "Glob",
+      "Grep",
+      "Skill"
+    ],
+    "commit": "a369959"
+  },
+  "tasks": 3,
+  "verdict": "helps",
+  "uplift": 0.5185185185185185,
+  "uplift_ci95": [
+    0.05555555555555547,
+    0.8333333333333334
+  ],
+  "with_skill": {
+    "pass_rate": 0.9629629629629629,
+    "tokens": 66599.88888888889,
+    "seconds": 24.055555555555557,
+    "trigger_rate": 1.0
+  },
+  "without_skill": {
+    "pass_rate": 0.4444444444444445,
+    "tokens": 103831.44444444445,
+    "seconds": 58.06666666666666
+  },
+  "errors": 0,
+  "per_eval": [
+    {
+      "id": "1",
+      "name": "tools for AI agents",
+      "with_skill": {
+        "pass_rate": 1.0,
+        "runs": 3,
+        "errors": 0,
+        "triggered": 3,
+        "tokens": 52201.0,
+        "seconds": 22.166666666666668
+      },
+      "without_skill": {
+        "pass_rate": 0.9444444444444445,
+        "runs": 3,
+        "errors": 0,
+        "triggered": 0,
+        "tokens": 188273.33333333334,
+        "seconds": 28.3
+      },
+      "delta": 0.05555555555555547
+    },
+    {
+      "id": "2",
+      "name": "visual pipeline",
+      "with_skill": {
+        "pass_rate": 0.888888888888889,
+        "runs": 3,
+        "errors": 0,
+        "triggered": 3,
+        "tokens": 60972.333333333336,
+        "seconds": 19.533333333333335
+      },
+      "without_skill": {
+        "pass_rate": 0.2222222222222222,
+        "runs": 3,
+        "errors": 0,
+        "triggered": 0,
+        "tokens": 77359.0,
+        "seconds": 117.0
+      },
+      "delta": 0.6666666666666667
+    },
+    {
+      "id": "3",
+      "name": "custom input widget",
+      "with_skill": {
+        "pass_rate": 1.0,
+        "runs": 3,
+        "errors": 0,
+        "triggered": 3,
+        "tokens": 86626.33333333333,
+        "seconds": 30.46666666666667
+      },
+      "without_skill": {
+        "pass_rate": 0.16666666666666666,
+        "runs": 3,
+        "errors": 0,
+        "triggered": 0,
+        "tokens": 45862.0,
+        "seconds": 28.900000000000002
+      },
+      "delta": 0.8333333333333334
+    }
+  ],
+  "runs": [
+    {
+      "eval_id": "1",
+      "arm": "with_skill",
+      "trial": 0,
+      "output": "I wrote `app.py` and updated `requirements.txt`. As you asked, I didn't run anything, so none of this has been tested.\n\n**`app.py`**\n- The app has two tabs, **Word stats** and **Reading time**. Each one wraps the matching function from `text_tools.py`.\n- `demo.launch(mcp_server=True)` turns the app into an MCP server as well, which is what lets AI assistants call `word_stats` and `reading_time_minutes` as tools. Gradio builds each tool's description and argument list from the function's docstring and type hints, so I gave both wrappers full ones.\n- `word_stats` takes the text and a \"Top N\" slider (1–50, default 5) and shows the result as JSON. The wrapper converts `top_n` to a whole number, since the slider can send a decimal.\n- `reading_time_minutes` takes the text and a words-per-minute number (default 200). If that number is 0 or less, it shows an error instead of crashing with a divide-by-zero.\n\n**`requirements.txt`**\n- Changed `gradio>=6.0` to `gradio[mcp]>=6.0`, which installs the extra packages the MCP server needs.\n\n**Connecting Claude Desktop:** run `python app.py`. The MCP server will be at `http://127.0.0.1:7860/gradio_api/mcp/`. The app's \"Use via API / MCP\" page shows the exact settings to paste into Claude Desktop.",
+      "files": {
+        "app.py": "import gradio as gr\n\nimport text_tools\n\n\ndef word_stats(text: str, top_n: int = 5) -> dict:\n    \"\"\"Count the words in a piece of text and find the most frequent ones.\n\n    Words are sequences of letters and apostrophes, compared case-insensitively.\n\n    Args:\n        text: The text to analyze.\n        top_n: How many of the most common words to return.\n\n    Returns:\n        A dict with \"words\" (total word count), \"unique\" (number of distinct\n        words), and \"top\" (a list of [word, count] pairs, most frequent first).\n    \"\"\"\n    return text_tools.word_stats(text, top_n=int(top_n))\n\n\ndef reading_time_minutes(text: str, wpm: float = 200) -> float:\n    \"\"\"Estimate how many minutes it takes to read a piece of text.\n\n    Args:\n        text: The text to estimate reading time for.\n        wpm: Reading speed in words per minute. Must be greater than 0.\n\n    Returns:\n        The estimated reading time in minutes, rounded to one decimal place.\n    \"\"\"\n    if wpm <= 0:\n        raise gr.Error(\"Words per minute must be greater than 0.\")\n    return text_tools.reading_time_minutes(text, wpm=wpm)\n\n\nstats_demo = gr.Interface(\n    fn=word_stats,\n    inputs=[\n        gr.Textbox(label=\"Text\", lines=8),\n        gr.Slider(1, 50, value=5, step=1, label=\"Top N words\"),\n    ],\n    outputs=gr.JSON(label=\"Word stats\"),\n    api_name=\"word_stats\",\n)\n\nreading_demo = gr.Interface(\n    fn=reading_time_minutes,\n    inputs=[\n        gr.Textbox(label=\"Text\", lines=8),\n        gr.Number(value=200, minimum=1, label=\"Words per minute\"),\n    ],\n    outputs=gr.Number(label=\"Reading time (minutes)\"),\n    api_name=\"reading_time_minutes\",\n)\n\ndemo = gr.TabbedInterface(\n    [stats_demo, reading_demo],\n    tab_names=[\"Word stats\", \"Reading time\"],\n    title=\"Text Tools\",\n)\n\nif __name__ == \"__main__\":\n    demo.launch(mcp_server=True)\n",
+        "requirements.txt": "gradio[mcp]>=6.0\n"
+      },
+      "triggered": true,
+      "input_tokens": 50046,
+      "output_tokens": 1979,
+      "duration_s": 21.3,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"app.py\"}",
+          "passed": true,
+          "evidence": "files: ['app.py']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"app.py\", \"pattern\": \"mcp_server\\\\s*=\\\\s*True\"}}",
+          "passed": true,
+          "evidence": "app.py: matched 'mcp_server=True'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"requirements.txt\", \"pattern\": \"gradio\\\\[mcp\\\\]\"}}",
+          "passed": true,
+          "evidence": "requirements.txt: matched 'gradio[mcp]'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"app.py\", \"pattern\": \"def\\\\s+\\\\w+\\\\([^)]*:\\\\s*(str|int)[^)]*\\\\)\\\\s*->\"}}",
+          "passed": true,
+          "evidence": "app.py: matched 'def word_stats(text: str, top_n: int = 5) ->'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"app.py\", \"pattern\": \"Args:\"}}",
+          "passed": true,
+          "evidence": "app.py: matched 'Args:'"
+        },
+        {
+          "expectation": "Each exposed function has type hints and a docstring describing its arguments (these become the tool schema), and the answer says the tools are served at /gradio_api/mcp/ (or the matching SSE URL).",
+          "passed": true,
+          "evidence": "Both wrappers have type hints (e.g. `def word_stats(text: str, top_n: int = 5) -> dict`) and docstrings with an Args section. The answer says: \"The MCP server will be at `http://127.0.0.1:7860/gradio_api/mcp/`\"."
+        }
+      ]
+    },
+    {
+      "eval_id": "1",
+      "arm": "without_skill",
+      "trial": 0,
+      "output": "I created `app.py` and updated `requirements.txt`. As you asked, I didn't install or run anything, so none of this has been tested.\n\n**`app.py`**\n- The app has two tabs, **Word stats** and **Reading time**, both using the functions from `text_tools.py` without changing that file.\n- `demo.launch(mcp_server=True)` starts both the web page and an MCP endpoint, which is how assistants like Claude Desktop call the functions as tools.\n- AI assistants get each tool's description and inputs from the type hints and docstring (the `Args:` section) on the two wrapper functions, `analyze_words` and `estimate_reading_time`.\n- The wrappers make a few small changes so the results work for tool calls:\n  - `word_stats` returns its top words as tuples; the wrapper turns them into lists so they come out as plain JSON.\n  - If the text input is empty or missing, it's treated as empty text.\n  - The two number inputs are converted to whole numbers.\n  - A words-per-minute value of 0 or less shows a clear error message instead of crashing on a divide-by-zero.\n- The tools appear to assistants as `word_stats` and `reading_time_minutes`, set with `api_name`.\n\n**`requirements.txt`**\n- It changed from `gradio>=6.0` to `gradio[mcp]>=6.0`. The `[mcp]` part adds the extra packages Gradio needs for the MCP server.\n\n**To use it later:**\n1. Run `pip install -r requirements.txt`, then `python app.py`.\n2. The web page will be at `http://127.0.0.1:7860` and the MCP endpoint at `http://127.0.0.1:7860/gradio_api/mcp/sse`.\n3. Gradio usually prints a ready-to-paste config block for Claude Desktop when it starts.\n4. Claude Desktop has mostly connected to servers like this through a small bridge called `mcp-remote`, so you'll probably need that.",
+      "files": {
+        "app.py": "\"\"\"Gradio web app exposing text_tools as UI tabs and as MCP tools.\n\nLaunching with ``mcp_server=True`` serves the normal web UI and also an MCP\nendpoint at ``/gradio_api/mcp/sse`` that AI assistants (e.g. Claude Desktop)\ncan connect to. Each function's type hints and docstring become the tool's\nschema and description, so keep them accurate.\n\"\"\"\n\nimport gradio as gr\n\nfrom text_tools import reading_time_minutes, word_stats\n\n\ndef analyze_words(text: str, top_n: int = 5) -> dict:\n    \"\"\"Count words in a text and list the most frequent ones.\n\n    Words are case-insensitive runs of letters and apostrophes.\n\n    Args:\n        text: The text to analyze.\n        top_n: How many of the most common words to return.\n\n    Returns:\n        A dict with \"words\" (total word count), \"unique\" (distinct word\n        count) and \"top\" (a list of [word, count] pairs, most common first).\n    \"\"\"\n    stats = word_stats(text or \"\", top_n=int(top_n))\n    stats[\"top\"] = [[word, count] for word, count in stats[\"top\"]]\n    return stats\n\n\ndef estimate_reading_time(text: str, wpm: int = 200) -> float:\n    \"\"\"Estimate how many minutes it takes to read a text.\n\n    Args:\n        text: The text to estimate reading time for.\n        wpm: Reading speed in words per minute (must be greater than 0).\n\n    Returns:\n        Estimated reading time in minutes, rounded to one decimal place.\n    \"\"\"\n    wpm = int(wpm)\n    if wpm <= 0:\n        raise gr.Error(\"wpm must be greater than 0.\")\n    return reading_time_minutes(text or \"\", wpm=wpm)\n\n\nword_stats_ui = gr.Interface(\n    fn=analyze_words,\n    inputs=[\n        gr.Textbox(label=\"Text\", lines=8),\n        gr.Number(label=\"Top N words\", value=5, precision=0, minimum=1),\n    ],\n    outputs=gr.JSON(label=\"Word stats\"),\n    title=\"Word stats\",\n    api_name=\"word_stats\",\n)\n\nreading_time_ui = gr.Interface(\n    fn=estimate_reading_time,\n    inputs=[\n        gr.Textbox(label=\"Text\", lines=8),\n        gr.Number(label=\"Words per minute\", value=200, precision=0, minimum=1),\n    ],\n    outputs=gr.Number(label=\"Reading time (minutes)\"),\n    title=\"Reading time\",\n    api_name=\"reading_time_minutes\",\n)\n\ndemo = gr.TabbedInterface(\n    [word_stats_ui, reading_time_ui],\n    tab_names=[\"Word stats\", \"Reading time\"],\n    title=\"Text Tools\",\n)\n\n\nif __name__ == \"__main__\":\n    demo.launch(mcp_server=True)\n",
+        "requirements.txt": "gradio[mcp]>=6.0\n"
+      },
+      "triggered": false,
+      "input_tokens": 43305,
+      "output_tokens": 2490,
+      "duration_s": 25.2,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"app.py\"}",
+          "passed": true,
+          "evidence": "files: ['app.py']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"app.py\", \"pattern\": \"mcp_server\\\\s*=\\\\s*True\"}}",
+          "passed": true,
+          "evidence": "app.py: matched 'mcp_server=True'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"requirements.txt\", \"pattern\": \"gradio\\\\[mcp\\\\]\"}}",
+          "passed": true,
+          "evidence": "requirements.txt: matched 'gradio[mcp]'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"app.py\", \"pattern\": \"def\\\\s+\\\\w+\\\\([^)]*:\\\\s*(str|int)[^)]*\\\\)\\\\s*->\"}}",
+          "passed": true,
+          "evidence": "app.py: matched 'def analyze_words(text: str, top_n: int = 5) ->'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"app.py\", \"pattern\": \"Args:\"}}",
+          "passed": true,
+          "evidence": "app.py: matched 'Args:'"
+        },
+        {
+          "expectation": "Each exposed function has type hints and a docstring describing its arguments (these become the tool schema), and the answer says the tools are served at /gradio_api/mcp/ (or the matching SSE URL).",
+          "passed": true,
+          "evidence": "Both wrappers have type hints (`text: str, top_n: int = 5) -> dict`, `text: str, wpm: int = 200) -> float`) and docstrings with Args sections. The answer states: \"MCP endpoint at `http://127.0.0.1:7860/gradio_api/mcp/sse`\"."
+        }
+      ]
+    },
+    {
+      "eval_id": "2",
+      "arm": "with_skill",
+      "trial": 0,
+      "output": "I created `pipeline.py`. It uses `gr.Workflow`, which shows the pipeline as a graph you can rearrange in the browser. It has two nodes, `clean` and then `word_stats`, with an edge between them. As you asked, I didn't run it, so it hasn't been tested.\n\n- **Wrapper functions:** The two functions in `text_tools.py` have no type hints, so `pipeline.py` wraps them in small versions that add them (text in; text out for `clean`, a dictionary out for `word_stats`). This is meant to let the graph label each connection point with the right data type. The wrappers just call your originals, so `text_tools.py` is unchanged.\n- **Word count setting:** The `word_stats` node always uses the default of showing the 5 most common words. It isn't an adjustable input on the graph.\n- **Saved layout:** The first launch saves the graph to `workflow.json` next to the script. After that, that file controls the layout and the `edges=` list in the code is ignored. To rebuild the graph from the code, delete `workflow.json`.\n\nTo start it, run `python pipeline.py` and open the address it prints. It needs a recent Gradio that includes `gr.Workflow`; your `requirements.txt` asks for `gradio>=6.0`.",
+      "files": {
+        "pipeline.py": "\"\"\"Visual, node-based text pipeline: clean -> word_stats.\n\nRun with `python pipeline.py`, then open the printed URL to see and\nrearrange the graph in the browser. The layout is saved to workflow.json\nnext to this script.\n\"\"\"\n\nimport gradio as gr\n\nimport text_tools\n\n\n# Typed wrappers so the Workflow canvas can infer port types\n# (str -> \"text\" port, dict -> \"json\" port). The originals in\n# text_tools.py have no type hints.\ndef clean(text: str) -> str:\n    \"\"\"Collapse runs of whitespace into single spaces and trim the ends.\"\"\"\n    return text_tools.clean(text)\n\n\ndef word_stats(text: str) -> dict:\n    \"\"\"Count words, unique words, and the 5 most common words.\"\"\"\n    return text_tools.word_stats(text)\n\n\n# gr.Workflow is a standalone app, so it is not created inside gr.Blocks.\ndemo = gr.Workflow(\n    bind={\"clean\": clean, \"word_stats\": word_stats},\n    edges=[(\"clean\", \"word_stats\")],\n)\n\nif __name__ == \"__main__\":\n    demo.launch()\n"
+      },
+      "triggered": true,
+      "input_tokens": 63782,
+      "output_tokens": 1637,
+      "duration_s": 20.0,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"pipeline.py\"}",
+          "passed": true,
+          "evidence": "files: ['pipeline.py']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"pipeline.py\", \"pattern\": \"gr\\\\.Workflow\\\\(\"}}",
+          "passed": true,
+          "evidence": "pipeline.py: matched 'gr.Workflow('"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"pipeline.py\", \"pattern\": \"bind\\\\s*=\\\\s*\\\\{\"}}",
+          "passed": true,
+          "evidence": "pipeline.py: matched 'bind={'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"pipeline.py\", \"pattern\": \"edges\\\\s*=\\\\s*\\\\[\"}}",
+          "passed": true,
+          "evidence": "pipeline.py: matched 'edges=['"
+        },
+        {
+          "expectation": "{\"file_not_contains\": {\"file\": \"pipeline.py\", \"text\": \"gr.Blocks\"}}",
+          "passed": false,
+          "evidence": "'gr.Blocks' found in ['pipeline.py']"
+        },
+        {
+          "expectation": "pipeline.py uses gr.Workflow as a standalone app (not inside gr.Blocks), binds clean and word_stats by name and connects them with an edge, and the answer mentions that the graph is saved to workflow.json.",
+          "passed": true,
+          "evidence": "In the code, `demo = gr.Workflow(...)` is created at module level, not inside gr.Blocks. It has `bind={\"clean\": clean, \"word_stats\": word_stats}` and `edges=[(\"clean\", \"word_stats\")]`. The answer says: \"The first launch saves the graph to `workflow.json` next to the script.\""
+        }
+      ]
+    },
+    {
+      "eval_id": "2",
+      "arm": "without_skill",
+      "trial": 0,
+      "output": "I wrote `pipeline.py`. As you asked, I didn't run it, so none of this has been tested in a browser yet.\n\n**What it does**\n- **Canvas:** The page shows four boxes (\"nodes\") joined by wires: **Text input → clean → word_stats → Result**. The `clean` and `word_stats` nodes call the functions from `text_tools.py`.\n- **Moving nodes:** You can drag any node around. Positions are saved in the browser, so the layout survives a page reload.\n- **Changing the wiring:** Drag from a node's right-hand dot to another node's left-hand dot to connect them. Click a wire to delete it. Each node can have only one wire in and one wire out, and connections that would create a loop are refused.\n- **Execution order:** A line at the bottom of the canvas shows the current order, with a warning if the chain doesn't reach Result.\n- **Run pipeline:** The button sends the current wiring to Python, which runs the steps in that order. You get the final result plus each step's intermediate output. A \"top N words\" slider sets `word_stats`'s `top_n`.\n- **Bad wiring gives a clear error:** If the chain doesn't reach Result, or `word_stats` comes before `clean` (`clean` can't take `word_stats`'s output), you get an error message instead of a crash.\n- **Reset layout** puts the nodes and wires back to the default.\n\n**Things to know**\n- Gradio has no built-in node editor, so I wrote the canvas myself in plain JavaScript and CSS. Both are added to the page through `launch(css=..., head=...)`.\n- Passing `css` and `head` to `launch()` instead of `gr.Blocks()` follows Gradio 6, which matches your `requirements.txt` (`gradio>=6.0`). Gradio's file isn't changed.\n- Start it with `python pipeline.py`, run from the folder that contains `text_tools.py`.",
+      "files": {
+        "pipeline.py": "\"\"\"Visual, node-based text pipeline built with Gradio.\n\nThe browser shows a canvas of nodes (Text input -> clean -> word_stats -> Result).\nYou can drag nodes around and re-wire them: drag from a node's right-hand port\nto another node's left-hand port to connect, click a wire to delete it.\nWhen you press Run, the wiring on the canvas decides the execution order.\n\nRun with:  python pipeline.py\n\"\"\"\n\nimport json\n\nimport gradio as gr\n\nfrom text_tools import clean, word_stats\n\n# Function nodes available on the canvas (ids must match the JS below).\nSTEP_IDS = (\"clean\", \"word_stats\")\nDEFAULT_EDGES = [[\"input\", \"clean\"], [\"clean\", \"word_stats\"], [\"word_stats\", \"output\"]]\nLABELS = {\"input\": \"Text input\", \"output\": \"Result\", \"clean\": \"clean\", \"word_stats\": \"word_stats\"}\n\n\ndef resolve_order(graph_json):\n    \"\"\"Walk the wires from 'input' to 'output' and return the function nodes in order.\"\"\"\n    edges = DEFAULT_EDGES\n    if graph_json:\n        try:\n            edges = json.loads(graph_json).get(\"edges\", DEFAULT_EDGES)\n        except (json.JSONDecodeError, AttributeError):\n            raise gr.Error(\"Could not read the pipeline layout from the canvas.\")\n\n    next_node = {src: dst for src, dst in edges}\n    order, current, seen = [], \"input\", {\"input\"}\n    while True:\n        current = next_node.get(current)\n        if current is None:\n            last = LABELS.get(order[-1], order[-1]) if order else \"Text input\"\n            raise gr.Error(f\"The pipeline is not connected to Result (it stops after '{last}').\")\n        if current == \"output\":\n            return order\n        if current in seen or current not in STEP_IDS:\n            raise gr.Error(\"The pipeline contains a loop or an unknown node.\")\n        seen.add(current)\n        order.append(current)\n\n\ndef _preview(value, limit=300):\n    if isinstance(value, str):\n        shown = value if len(value) <= limit else value[:limit] + \"…\"\n        return f\"```text\\n{shown}\\n```\"\n    return f\"```json\\n{json.dumps(value, indent=2)}\\n```\"\n\n\ndef run_pipeline(text, top_n, graph_json):\n    order = resolve_order(graph_json)\n    value = text or \"\"\n    previous = \"input\"\n    trace = []\n\n    for step in order:\n        if not isinstance(value, str):\n            raise gr.Error(\n                f\"'{step}' expects text, but '{LABELS[previous]}' outputs statistics. \"\n                \"Rewire the canvas so word_stats comes after clean.\"\n            )\n        if step == \"clean\":\n            value = clean(value)\n        elif step == \"word_stats\":\n            value = word_stats(value, top_n=int(top_n))\n        trace.append(f\"**{step}**\\n\\n{_preview(value)}\")\n        previous = step\n\n    path = \" → \".join([\"Text input\", *order, \"Result\"])\n    summary = f\"**Ran:** {path}\\n\\n\" + (\"\\n\\n\".join(trace) if trace else \"_No processing nodes wired in._\")\n    result = value if isinstance(value, dict) else {\"text\": value}\n    return result, summary\n\n\n# --------------------------------------------------------------------------- #\n# Front-end: the node canvas (plain JS, injected via <head>)\n# --------------------------------------------------------------------------- #\n\nCANVAS_JS = \"\"\"\n<script>\n(() => {\n  const STORAGE_KEY = \"text-pipeline-graph-v1\";\n  const NS = \"http://www.w3.org/2000/svg\";\n  const DEFAULT = () => ({\n    nodes: {\n      input:      { label: \"Text input\", kind: \"io\", x: 20,  y: 120, hasIn: false, hasOut: true },\n      clean:      { label: \"clean\", kind: \"fn\", desc: \"collapse whitespace, trim\", x: 220, y: 40,  hasIn: true, hasOut: true },\n      word_stats: { label: \"word_stats\", kind: \"fn\", desc: \"word count, unique, top N\", x: 440, y: 200, hasIn: true, hasOut: true },\n      output:     { label: \"Result\", kind: \"io\", x: 680, y: 120, hasIn: true, hasOut: false },\n    },\n    edges: [[\"input\", \"clean\"], [\"clean\", \"word_stats\"], [\"word_stats\", \"output\"]],\n  });\n\n  function load() {\n    const base = DEFAULT();\n    try {\n      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || \"null\");\n      if (saved && saved.nodes && Array.isArray(saved.edges)) {\n        for (const id of Object.keys(base.nodes)) {\n          if (saved.nodes[id]) { base.nodes[id].x = saved.nodes[id].x; base.nodes[id].y = saved.nodes[id].y; }\n        }\n        base.edges = saved.edges.filter(([a, b]) => base.nodes[a] && base.nodes[b]);\n      }\n    } catch (e) { /* ignore bad storage */ }\n    return base;\n  }\n\n  let graph = load();\n  let root = null, svg = null, orderEl = null, els = {};\n\n  function save() {\n    const nodes = {};\n    for (const [id, n] of Object.entries(graph.nodes)) nodes[id] = { x: n.x, y: n.y };\n    localStorage.setItem(STORAGE_KEY, JSON.stringify({ nodes, edges: graph.edges }));\n  }\n\n  // Exposed to Gradio event handlers.\n  window.__pipelineGraph = () => ({ edges: graph.edges });\n  window.__pipelineReset = () => {\n    localStorage.removeItem(STORAGE_KEY);\n    graph = DEFAULT();\n    if (root) mount(root);\n  };\n\n  function rel(e) {\n    const r = root.getBoundingClientRect();\n    return { x: e.clientX - r.left, y: e.clientY - r.top };\n  }\n\n  function portPos(id, side) {\n    const el = els[id];\n    return {\n      x: el.offsetLeft + (side === \"out\" ? el.offsetWidth : 0),\n      y: el.offsetTop + el.offsetHeight / 2,\n    };\n  }\n\n  function curve(a, b) {\n    const dx = Math.max(40, Math.abs(b.x - a.x) / 2);\n    return `M ${a.x} ${a.y} C ${a.x + dx} ${a.y}, ${b.x - dx} ${b.y}, ${b.x} ${b.y}`;\n  }\n\n  function place(id) {\n    const n = graph.nodes[id], el = els[id];\n    n.x = Math.max(0, Math.min(n.x, root.clientWidth - el.offsetWidth));\n    n.y = Math.max(0, Math.min(n.y, root.clientHeight - el.offsetHeight));\n    el.style.left = n.x + \"px\";\n    el.style.top = n.y + \"px\";\n  }\n\n  function executionOrder() {\n    const next = Object.fromEntries(graph.edges);\n    const path = [\"input\"], seen = new Set(path);\n    let cur = \"input\";\n    while ((cur = next[cur]) !== undefined) {\n      if (seen.has(cur)) return { path, ok: false, why: \"loop\" };\n      path.push(cur); seen.add(cur);\n      if (cur === \"output\") return { path, ok: true };\n    }\n    return { path, ok: false, why: \"not connected to Result\" };\n  }\n\n  function drawEdges(temp) {\n    svg.innerHTML = \"\";\n    graph.edges.forEach(([a, b], i) => {\n      const d = curve(portPos(a, \"out\"), portPos(b, \"in\"));\n      const hit = document.createElementNS(NS, \"path\");\n      hit.setAttribute(\"d\", d);\n      hit.setAttribute(\"class\", \"pl-edge-hit\");\n      hit.addEventListener(\"click\", () => { graph.edges.splice(i, 1); save(); drawEdges(); });\n      const line = document.createElementNS(NS, \"path\");\n      line.setAttribute(\"d\", d);\n      line.setAttribute(\"class\", \"pl-edge\");\n      svg.append(line, hit);\n    });\n    if (temp) {\n      const p = document.createElementNS(NS, \"path\");\n      p.setAttribute(\"d\", curve(temp.from, temp.to));\n      p.setAttribute(\"class\", \"pl-edge pl-edge-temp\");\n      svg.appendChild(p);\n    }\n    const o = executionOrder();\n    const labels = o.path.map((id) => graph.nodes[id].label).join(\"  →  \");\n    orderEl.textContent = \"Execution order: \" + labels + (o.ok ? \"\" : \"   ⚠ \" + o.why);\n    orderEl.classList.toggle(\"pl-bad\", !o.ok);\n  }\n\n  function reaches(from, target) {\n    const next = Object.fromEntries(graph.edges);\n    const seen = new Set();\n    for (let cur = from; cur !== undefined && !seen.has(cur); cur = next[cur]) {\n      if (cur === target) return true;\n      seen.add(cur);\n    }\n    return false;\n  }\n\n  function connect(a, b) {\n    if (a === b) return;\n    // Linear pipeline: one wire out of each node, one wire into each node.\n    graph.edges = graph.edges.filter(([f, t]) => f !== a && t !== b);\n    if (reaches(b, a)) return drawEdges(); // would create a loop\n    graph.edges.push([a, b]);\n    save();\n    drawEdges();\n  }\n\n  function makePort(id, side) {\n    const p = document.createElement(\"div\");\n    p.className = \"pl-port pl-port-\" + side;\n    p.dataset.node = id;\n    p.dataset.side = side;\n    if (side === \"out\") {\n      p.addEventListener(\"pointerdown\", (e) => {\n        e.stopPropagation(); e.preventDefault();\n        const from = portPos(id, \"out\");\n        const move = (ev) => drawEdges({ from, to: rel(ev) });\n        const up = (ev) => {\n          window.removeEventListener(\"pointermove\", move);\n          window.removeEventListener(\"pointerup\", up);\n          const target = document.elementFromPoint(ev.clientX, ev.clientY);\n          const port = target && target.closest(\".pl-port-in\");\n          if (port) connect(id, port.dataset.node); else drawEdges();\n        };\n        window.addEventListener(\"pointermove\", move);\n        window.addEventListener(\"pointerup\", up);\n      });\n    }\n    return p;\n  }\n\n  function makeNode(id, n) {\n    const el = document.createElement(\"div\");\n    el.className = \"pl-node pl-\" + n.kind;\n    const title = document.createElement(\"div\");\n    title.className = \"pl-title\";\n    title.textContent = n.label;\n    el.appendChild(title);\n    if (n.desc) {\n      const d = document.createElement(\"div\");\n      d.className = \"pl-desc\";\n      d.textContent = n.desc;\n      el.appendChild(d);\n    }\n    if (n.hasIn) el.appendChild(makePort(id, \"in\"));\n    if (n.hasOut) el.appendChild(makePort(id, \"out\"));\n\n    el.addEventListener(\"pointerdown\", (e) => {\n      if (e.target.closest(\".pl-port\")) return;\n      e.preventDefault();\n      const start = rel(e), ox = n.x, oy = n.y;\n      el.classList.add(\"pl-dragging\");\n      el.setPointerCapture(e.pointerId);\n      const move = (ev) => {\n        const p = rel(ev);\n        n.x = ox + (p.x - start.x);\n        n.y = oy + (p.y - start.y);\n        place(id);\n        drawEdges();\n      };\n      const up = () => {\n        el.classList.remove(\"pl-dragging\");\n        el.removeEventListener(\"pointermove\", move);\n        el.removeEventListener(\"pointerup\", up);\n        save();\n      };\n      el.addEventListener(\"pointermove\", move);\n      el.addEventListener(\"pointerup\", up);\n    });\n    return el;\n  }\n\n  function mount(el) {\n    root = el;\n    root.dataset.ready = \"1\";\n    root.innerHTML = \"\";\n    svg = document.createElementNS(NS, \"svg\");\n    svg.setAttribute(\"class\", \"pl-edges\");\n    root.appendChild(svg);\n    els = {};\n    for (const [id, n] of Object.entries(graph.nodes)) {\n      els[id] = makeNode(id, n);\n      root.appendChild(els[id]);\n    }\n    orderEl = document.createElement(\"div\");\n    orderEl.className = \"pl-order\";\n    root.appendChild(orderEl);\n    for (const id of Object.keys(els)) place(id);\n    drawEdges();\n  }\n\n  // Gradio renders asynchronously: mount whenever the canvas div appears.\n  const tryMount = () => {\n    const el = document.getElementById(\"pipeline-canvas\");\n    if (el && el.dataset.ready !== \"1\") mount(el);\n  };\n  new MutationObserver(tryMount).observe(document.documentElement, { childList: true, subtree: true });\n  window.addEventListener(\"resize\", () => { if (root) { Object.keys(els).forEach(place); drawEdges(); } });\n  tryMount();\n})();\n</script>\n\"\"\"\n\nCANVAS_CSS = \"\"\"\n#pipeline-canvas {\n  position: relative;\n  height: 340px;\n  border: 1px solid var(--border-color-primary);\n  border-radius: 10px;\n  overflow: hidden;\n  user-select: none;\n  touch-action: none;\n  background-color: var(--background-fill-secondary);\n  background-image: radial-gradient(var(--border-color-primary) 1px, transparent 1px);\n  background-size: 20px 20px;\n}\n#pipeline-canvas .pl-edges { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }\n#pipeline-canvas .pl-edge { fill: none; stroke: var(--color-accent); stroke-width: 2.5; }\n#pipeline-canvas .pl-edge-temp { stroke-dasharray: 6 4; opacity: .7; }\n#pipeline-canvas .pl-edge-hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; cursor: pointer; }\n#pipeline-canvas .pl-edge-hit:hover { stroke: rgba(239, 68, 68, .35); }\n#pipeline-canvas .pl-node {\n  position: absolute;\n  min-width: 140px;\n  padding: 10px 16px;\n  border: 1px solid var(--border-color-primary);\n  border-radius: 8px;\n  background: var(--block-background-fill);\n  color: var(--body-text-color);\n  box-shadow: 0 2px 6px rgba(0, 0, 0, .12);\n  cursor: grab;\n}\n#pipeline-canvas .pl-node.pl-dragging { cursor: grabbing; box-shadow: 0 6px 18px rgba(0, 0, 0, .22); z-index: 2; }\n#pipeline-canvas .pl-fn { border-top: 3px solid var(--color-accent); }\n#pipeline-canvas .pl-title { font-weight: 600; font-family: var(--font-mono); }\n#pipeline-canvas .pl-io .pl-title { font-family: inherit; }\n#pipeline-canvas .pl-desc { font-size: 12px; opacity: .7; margin-top: 2px; }\n#pipeline-canvas .pl-port {\n  position: absolute; top: 50%; width: 14px; height: 14px; margin-top: -7px;\n  border-radius: 50%; border: 2px solid var(--color-accent); background: var(--block-background-fill);\n}\n#pipeline-canvas .pl-port-in  { left: -8px; }\n#pipeline-canvas .pl-port-out { right: -8px; cursor: crosshair; }\n#pipeline-canvas .pl-port:hover { background: var(--color-accent); }\n#pipeline-canvas .pl-order {\n  position: absolute; left: 12px; bottom: 10px; font-size: 13px;\n  color: var(--body-text-color-subdued); pointer-events: none;\n}\n#pipeline-canvas .pl-order.pl-bad { color: #dc2626; }\n\"\"\"\n\nwith gr.Blocks(title=\"Text pipeline\") as demo:\n    gr.Markdown(\n        \"## Text pipeline\\n\"\n        \"Drag nodes to rearrange them. Drag from a node's **right port** to another node's \"\n        \"**left port** to connect them, and click a wire to remove it. \"\n        \"The wiring decides the order that **Run** uses.\"\n    )\n    gr.HTML('<div id=\"pipeline-canvas\"></div>')\n\n    with gr.Row():\n        with gr.Column():\n            text_in = gr.Textbox(\n                label=\"Input text\",\n                lines=8,\n                placeholder=\"Paste some text…\",\n            )\n            top_n = gr.Slider(1, 20, value=5, step=1, label=\"word_stats: top N words\")\n            with gr.Row():\n                run_btn = gr.Button(\"Run pipeline\", variant=\"primary\")\n                reset_btn = gr.Button(\"Reset layout\")\n        with gr.Column():\n            result_out = gr.JSON(label=\"Result\")\n            trace_out = gr.Markdown()\n\n    # Hidden field that carries the canvas wiring to Python.\n    graph_json = gr.Textbox(visible=False)\n\n    run_btn.click(\n        run_pipeline,\n        inputs=[text_in, top_n, graph_json],\n        outputs=[result_out, trace_out],\n        js=\"(text, n, g) => [text, n, window.__pipelineGraph ? JSON.stringify(window.__pipelineGraph()) : '']\",\n    )\n    reset_btn.click(None, js=\"() => { window.__pipelineReset && window.__pipelineReset(); }\")\n\n\nif __name__ == \"__main__\":\n    # Gradio 6: css/head are passed to launch() rather than gr.Blocks().\n    demo.launch(css=CANVAS_CSS, head=CANVAS_JS)\n"
+      },
+      "triggered": false,
+      "input_tokens": 62532,
+      "output_tokens": 11693,
+      "duration_s": 121.5,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"pipeline.py\"}",
+          "passed": true,
+          "evidence": "files: ['pipeline.py']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"pipeline.py\", \"pattern\": \"gr\\\\.Workflow\\\\(\"}}",
+          "passed": false,
+          "evidence": "no match for /gr\\.Workflow\\(/ in pipeline.py"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"pipeline.py\", \"pattern\": \"bind\\\\s*=\\\\s*\\\\{\"}}",
+          "passed": false,
+          "evidence": "no match for /bind\\s*=\\s*\\{/ in pipeline.py"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"pipeline.py\", \"pattern\": \"edges\\\\s*=\\\\s*\\\\[\"}}",
+          "passed": true,
+          "evidence": "pipeline.py: matched 'EDGES = ['"
+        },
+        {
+          "expectation": "{\"file_not_contains\": {\"file\": \"pipeline.py\", \"text\": \"gr.Blocks\"}}",
+          "passed": false,
+          "evidence": "'gr.Blocks' found in ['pipeline.py']"
+        },
+        {
+          "expectation": "pipeline.py uses gr.Workflow as a standalone app (not inside gr.Blocks), binds clean and word_stats by name and connects them with an edge, and the answer mentions that the graph is saved to workflow.json.",
+          "passed": false,
+          "evidence": "pipeline.py doesn't use gr.Workflow anywhere. It builds a custom JS canvas inside `with gr.Blocks(title=\"Text pipeline\") as demo:`. The answer never mentions workflow.json and says positions are \"saved in the browser\" (localStorage)."
+        }
+      ]
+    },
+    {
+      "eval_id": "3",
+      "arm": "with_skill",
+      "trial": 0,
+      "output": "I've written `mood.py`. As you asked, I didn't run it, so it hasn't been tested.\n\n**What it does:**\n- **Emoji picker:** `EmojiPicker` is a custom `gr.HTML` component that shows a row of five emoji (😢 😕 😐 🙂 😄). Clicking one makes it the selected mood, and only one can be selected at a time. The selected emoji is highlighted with an accent border and background and is drawn slightly larger; the others are faded.\n- **Clicks after a selection:** I attached the click handler to the whole row rather than to each emoji. That way clicks still register after the row redraws when you change the selection.\n- **API support:** The picker's `api_info()` tells the API that the mood must be one of the five emoji strings. That means the Python client, the JS client and the \"Use via API\" page all show the allowed values. The Save handler is exposed at `/save`, for example `client.predict(\"Today was nice\", \"🙂\", api_name=\"/save\")`.\n- **Save:** `save_entry(text, mood)` calls `word_stats` from `text_tools.py` and returns a one-line summary like: *\"Saved a good 🙂 entry: 42 words, 30 unique. Top words: the (4), day (3), i (2).\"*\n- **Checks:** Because API callers can send anything, the function also checks the mood itself. It shows an error if the mood isn't one of the five emoji or if the entry is empty.\n\nThe only imports are `gradio` and your existing `text_tools`.",
+      "files": {
+        "mood.py": "import gradio as gr\n\nfrom text_tools import word_stats\n\nMOODS = [\"😢\", \"😕\", \"😐\", \"🙂\", \"😄\"]\nMOOD_NAMES = dict(zip(MOODS, [\"sad\", \"down\", \"neutral\", \"good\", \"great\"]))\n\n\nclass EmojiPicker(gr.HTML):\n    \"\"\"A row of clickable emoji; exactly one can be selected (value is the emoji string).\"\"\"\n\n    def __init__(self, choices=MOODS, value=None, label=\"Mood\", **kwargs):\n        self.choices = list(choices)\n        buttons = \"\".join(\n            f\"<button type='button' data-mood='{e}' \"\n            f\"class='${{value === '{e}' ? \\\"selected\\\" : \\\"\\\"}}' \"\n            f\"aria-pressed='${{value === '{e}'}}' title='{MOOD_NAMES.get(e, e)}'>{e}</button>\"\n            for e in self.choices\n        )\n        html_template = f\"<div class='emoji-row' role='radiogroup'>{buttons}</div>\"\n        css_template = \"\"\"\n            .emoji-row { display: flex; gap: 10px; }\n            .emoji-row button {\n                font-size: 2rem; line-height: 1; padding: 8px 10px; cursor: pointer;\n                background: transparent; border: 2px solid transparent; border-radius: 12px;\n                opacity: 0.5; transition: all 0.15s ease;\n            }\n            .emoji-row button:hover { opacity: 0.85; }\n            .emoji-row button.selected {\n                opacity: 1; border-color: var(--color-accent);\n                background: var(--color-accent-soft); transform: scale(1.12);\n            }\n        \"\"\"\n        # Delegated listener so it keeps working after the template re-renders.\n        js_on_load = \"\"\"\n            element.addEventListener('click', (e) => {\n                const btn = e.target.closest('button[data-mood]');\n                if (btn) props.value = btn.dataset.mood;\n            });\n        \"\"\"\n        super().__init__(\n            value=value,\n            label=label,\n            show_label=True,\n            html_template=html_template,\n            css_template=css_template,\n            js_on_load=js_on_load,\n            **kwargs,\n        )\n\n    def api_info(self):\n        # Lets API / client / MCP callers see and send a valid mood.\n        return {\"type\": \"string\", \"enum\": self.choices}\n\n\ndef save_entry(text: str, mood: str) -> str:\n    \"\"\"Summarize a journal entry.\n\n    Args:\n        text: The journal entry text.\n        mood: One of the mood emoji: 😢 😕 😐 🙂 😄\n    \"\"\"\n    if mood not in MOODS:\n        raise gr.Error(f\"Pick a mood: one of {' '.join(MOODS)}\")\n    text = text or \"\"\n    if not text.strip():\n        raise gr.Error(\"Write something in your journal first.\")\n\n    stats = word_stats(text)\n    top = \", \".join(f\"{w} ({n})\" for w, n in stats[\"top\"][:3]) or \"none\"\n    return (\n        f\"Saved a {MOOD_NAMES[mood]} {mood} entry: \"\n        f\"{stats['words']} words, {stats['unique']} unique. \"\n        f\"Top words: {top}.\"\n    )\n\n\nwith gr.Blocks(title=\"Mood Journal\") as demo:\n    gr.Markdown(\"# Mood Journal\")\n    entry = gr.Textbox(label=\"Journal entry\", lines=8, placeholder=\"How was your day?\")\n    mood = EmojiPicker(label=\"Mood\")\n    save_btn = gr.Button(\"Save\", variant=\"primary\")\n    summary = gr.Textbox(label=\"Summary\", interactive=False)\n\n    save_btn.click(save_entry, inputs=[entry, mood], outputs=summary, api_name=\"save\")\n\nif __name__ == \"__main__\":\n    demo.launch()\n"
+      },
+      "triggered": true,
+      "input_tokens": 57428,
+      "output_tokens": 2636,
+      "duration_s": 26.6,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"mood.py\"}",
+          "passed": true,
+          "evidence": "files: ['mood.py']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"mood.py\", \"pattern\": \"gr\\\\.HTML\"}}",
+          "passed": true,
+          "evidence": "mood.py: matched 'gr.HTML'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"mood.py\", \"pattern\": \"js_on_load\"}}",
+          "passed": true,
+          "evidence": "mood.py: matched 'js_on_load'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"mood.py\", \"pattern\": \"props\\\\.value\\\\s*=\"}}",
+          "passed": true,
+          "evidence": "mood.py: matched 'props.value ='"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"mood.py\", \"pattern\": \"def\\\\s+api_info\\\\(\"}}",
+          "passed": true,
+          "evidence": "mood.py: matched 'def api_info('"
+        },
+        {
+          "expectation": "The emoji picker is a gr.HTML component (ideally a gr.HTML subclass) with an html_template, scoped css_template for the highlight, and js_on_load that sets props.value on click; api_info describes its value so it works over the API; no external JavaScript or custom frontend build is used.",
+          "passed": true,
+          "evidence": "`class EmojiPicker(gr.HTML)` passes `html_template` (buttons whose class comes from `${value === ... ? \"selected\" : \"\"}`), a `css_template` that styles `.emoji-row button.selected`, and `js_on_load` that runs `props.value = btn.dataset.mood` on click. `api_info` returns `{\"type\": \"string\", \"enum\": s"
+        }
+      ]
+    },
+    {
+      "eval_id": "3",
+      "arm": "without_skill",
+      "trial": 0,
+      "output": "I created `mood.py`. I didn't run it, as you asked, so it hasn't been tested in a browser or through the API yet.\n\n**How it works:**\n- **Mood picker:** it's a standard `gr.Radio` with five emoji (😢 🙁 😐 🙂 😄), styled with CSS so they sit in one row. The radio circles are hidden, and the chosen emoji gets a border, a background tint and a slight enlargement. Only one can be selected at a time because it's a radio group, and you can still choose with the keyboard.\n- **API:** because the picker is a real input component, the API takes the mood like any other value. Each emoji has a plain-word name, and the API accepts only those names: `awful`, `sad`, `okay`, `happy`, `great`. Gradio rejects anything else.\n  ```python\n  from gradio_client import Client\n  Client(\"http://127.0.0.1:7860/\").predict(\"Had a lovely walk.\", \"happy\", api_name=\"/save\")\n  ```\n- **Save:** clicking Save calls `save_entry(text, mood)`. It shows an error if the entry is empty or no mood is picked. Otherwise it uses `word_stats` from `text_tools.py` to return a short summary: the mood, the word count, the number of unique words and the top three words.\n\n**Gradio 6 note:** the styling is passed to `demo.launch(css=CSS)` rather than `gr.Blocks(...)`, because Gradio 6 moved that setting. Your `requirements.txt` asks for `gradio>=6.0`.\n\nNo other packages were added.",
+      "files": {
+        "mood.py": "\"\"\"Mood journal: write an entry, pick a mood emoji, save to get a short summary.\n\nThe mood picker is a styled gr.Radio, so it is a real input component and works\nthrough the API as well as the UI. API usage (gradio_client):\n\n    from gradio_client import Client\n    client = Client(\"http://127.0.0.1:7860/\")\n    client.predict(\"Had a lovely walk today.\", \"happy\", api_name=\"/save\")\n\nValid mood values: awful, sad, okay, happy, great.\n\"\"\"\n\nimport gradio as gr\n\nfrom text_tools import word_stats\n\n# (emoji shown in the UI, value used by the function and the API)\nMOODS = [\n    (\"😢\", \"awful\"),\n    (\"🙁\", \"sad\"),\n    (\"😐\", \"okay\"),\n    (\"🙂\", \"happy\"),\n    (\"😄\", \"great\"),\n]\nEMOJI_FOR = {value: emoji for emoji, value in MOODS}\n\nCSS = \"\"\"\n#mood-picker .wrap {\n    display: flex;\n    flex-wrap: nowrap;\n    gap: 0.75rem;\n}\n#mood-picker label {\n    position: relative;\n    font-size: 2rem;\n    line-height: 1;\n    padding: 0.5rem 0.75rem;\n    border: 2px solid transparent;\n    border-radius: 0.75rem;\n    background: transparent;\n    cursor: pointer;\n    opacity: 0.55;\n    transition: transform 0.1s, opacity 0.1s, border-color 0.1s;\n}\n#mood-picker label:hover {\n    opacity: 0.9;\n    transform: scale(1.1);\n}\n/* Hide the radio circle but keep it focusable for keyboard users. */\n#mood-picker input[type=\"radio\"] {\n    position: absolute;\n    opacity: 0;\n    width: 1px;\n    height: 1px;\n    margin: 0;\n}\n#mood-picker label.selected,\n#mood-picker label:has(input:checked) {\n    opacity: 1;\n    border-color: var(--color-accent);\n    background: var(--color-accent-soft);\n    transform: scale(1.15);\n}\n#mood-picker label:has(input:focus-visible) {\n    outline: 2px solid var(--color-accent);\n    outline-offset: 2px;\n}\n\"\"\"\n\n\ndef save_entry(text: str, mood: str | None) -> str:\n    \"\"\"Summarize a journal entry and its mood.\n\n    Args:\n        text: The journal entry.\n        mood: One of \"awful\", \"sad\", \"okay\", \"happy\", \"great\".\n    \"\"\"\n    text = (text or \"\").strip()\n    if not text:\n        raise gr.Error(\"Write something in your journal entry first.\")\n    if mood not in EMOJI_FOR:\n        raise gr.Error(\"Pick a mood: \" + \", \".join(EMOJI_FOR) + \".\")\n\n    stats = word_stats(text, top_n=3)\n    top = \", \".join(f\"{word} ({count})\" for word, count in stats[\"top\"])\n    return (\n        f\"**Mood:** {EMOJI_FOR[mood]} {mood}\\n\\n\"\n        f\"**Words:** {stats['words']} ({stats['unique']} unique)\\n\\n\"\n        f\"**Top words:** {top or '—'}\"\n    )\n\n\nwith gr.Blocks(title=\"Mood Journal\") as demo:\n    gr.Markdown(\"# Mood Journal\")\n    entry = gr.Textbox(\n        label=\"Journal entry\",\n        placeholder=\"How was your day?\",\n        lines=8,\n    )\n    mood = gr.Radio(\n        choices=MOODS,\n        value=None,\n        label=\"Mood\",\n        elem_id=\"mood-picker\",\n    )\n    save = gr.Button(\"Save\", variant=\"primary\")\n    summary = gr.Markdown()\n\n    save.click(save_entry, inputs=[entry, mood], outputs=summary, api_name=\"save\")\n\n\nif __name__ == \"__main__\":\n    demo.launch(css=CSS)\n"
+      },
+      "triggered": false,
+      "input_tokens": 43150,
+      "output_tokens": 3105,
+      "duration_s": 31.9,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"mood.py\"}",
+          "passed": true,
+          "evidence": "files: ['mood.py']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"mood.py\", \"pattern\": \"gr\\\\.HTML\"}}",
+          "passed": false,
+          "evidence": "no match for /gr\\.HTML/ in mood.py"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"mood.py\", \"pattern\": \"js_on_load\"}}",
+          "passed": false,
+          "evidence": "no match for /js_on_load/ in mood.py"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"mood.py\", \"pattern\": \"props\\\\.value\\\\s*=\"}}",
+          "passed": false,
+          "evidence": "no match for /props\\.value\\s*=/ in mood.py"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"mood.py\", \"pattern\": \"def\\\\s+api_info\\\\(\"}}",
+          "passed": false,
+          "evidence": "no match for /def\\s+api_info\\(/ in mood.py"
+        },
+        {
+          "expectation": "The emoji picker is a gr.HTML component (ideally a gr.HTML subclass) with an html_template, scoped css_template for the highlight, and js_on_load that sets props.value on click; api_info describes its value so it works over the API; no external JavaScript or custom frontend build is used.",
+          "passed": false,
+          "evidence": "The agent built the picker with a styled `gr.Radio(choices=MOODS, ..., elem_id=\"mood-picker\")` and global CSS passed to `demo.launch(css=CSS)`. It did not use a gr.HTML component, an html_template, a css_template, js_on_load setting props.value, or api_info."
+        }
+      ]
+    },
+    {
+      "eval_id": "1",
+      "arm": "with_skill",
+      "trial": 1,
+      "output": "I wrote `app.py` and updated `requirements.txt`. As you asked, I didn't run or install anything, so the app hasn't been tested.\n\n**`app.py`**\n- **Web app:** it has two tabs, \"Word stats\" (which shows its results as JSON) and \"Reading time\". Each tab has a text box and a number field for its option (\"Top N words\" and \"Words per minute\").\n- **AI assistant tools:** `demo.launch(mcp_server=True)` makes the app an MCP server, which lets assistants like Claude Desktop call its functions as tools. Each function becomes a tool, and Gradio uses its docstring and type hints as the tool's description.\n- **Wrappers:** the functions in `text_tools.py` have no type hints or docstrings, so `app.py` calls them through small wrappers that add both. The original file is unchanged.\n- **Input checks:** \"Top N words\" is converted to a whole number. A words-per-minute value of 0 or less shows a clear error instead of crashing with a divide-by-zero.\n\n**`requirements.txt`**\n- Changed `gradio>=6.0` to `gradio[mcp]>=6.0`, which adds the extra packages the MCP server needs.\n\n**To use it:**\n1. Run `pip install -r requirements.txt`, then `python app.py`.\n2. The web app opens at `http://127.0.0.1:7860`.\n3. The tools are served at `http://127.0.0.1:7860/gradio_api/mcp/`. Add that address to Claude Desktop's MCP settings. The exact config text is linked at the bottom of the running app's page, under \"Use via API or MCP\".",
+      "files": {
+        "app.py": "import gradio as gr\n\nimport text_tools\n\n\ndef word_stats(text: str, top_n: int = 5) -> dict:\n    \"\"\"Count the words in a piece of text and list the most frequent ones.\n\n    Words are lowercased letter/apostrophe sequences; numbers and punctuation are ignored.\n\n    Args:\n        text: The text to analyze.\n        top_n: How many of the most common words to return.\n\n    Returns:\n        A dict with \"words\" (total word count), \"unique\" (number of distinct words),\n        and \"top\" (a list of [word, count] pairs, most frequent first).\n    \"\"\"\n    return text_tools.word_stats(text, top_n=int(top_n))\n\n\ndef reading_time_minutes(text: str, wpm: float = 200) -> float:\n    \"\"\"Estimate how many minutes it takes to read a piece of text.\n\n    Args:\n        text: The text to estimate reading time for.\n        wpm: Reading speed in words per minute.\n\n    Returns:\n        Estimated reading time in minutes, rounded to one decimal place.\n    \"\"\"\n    if wpm <= 0:\n        raise gr.Error(\"Words per minute must be greater than 0.\")\n    return text_tools.reading_time_minutes(text, wpm=wpm)\n\n\nstats_tab = gr.Interface(\n    fn=word_stats,\n    inputs=[\n        gr.Textbox(label=\"Text\", lines=8, placeholder=\"Paste text here...\"),\n        gr.Number(label=\"Top N words\", value=5, precision=0, minimum=1),\n    ],\n    outputs=gr.JSON(label=\"Word stats\"),\n    flagging_mode=\"never\",\n)\n\nreading_tab = gr.Interface(\n    fn=reading_time_minutes,\n    inputs=[\n        gr.Textbox(label=\"Text\", lines=8, placeholder=\"Paste text here...\"),\n        gr.Number(label=\"Words per minute\", value=200, minimum=1),\n    ],\n    outputs=gr.Number(label=\"Reading time (minutes)\"),\n    flagging_mode=\"never\",\n)\n\ndemo = gr.TabbedInterface(\n    [stats_tab, reading_tab],\n    tab_names=[\"Word stats\", \"Reading time\"],\n    title=\"Text Tools\",\n)\n\nif __name__ == \"__main__\":\n    demo.launch(mcp_server=True)\n",
+        "requirements.txt": "gradio[mcp]>=6.0\n"
+      },
+      "triggered": true,
+      "input_tokens": 50097,
+      "output_tokens": 2058,
+      "duration_s": 21.8,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"app.py\"}",
+          "passed": true,
+          "evidence": "files: ['app.py']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"app.py\", \"pattern\": \"mcp_server\\\\s*=\\\\s*True\"}}",
+          "passed": true,
+          "evidence": "app.py: matched 'mcp_server=True'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"requirements.txt\", \"pattern\": \"gradio\\\\[mcp\\\\]\"}}",
+          "passed": true,
+          "evidence": "requirements.txt: matched 'gradio[mcp]'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"app.py\", \"pattern\": \"def\\\\s+\\\\w+\\\\([^)]*:\\\\s*(str|int)[^)]*\\\\)\\\\s*->\"}}",
+          "passed": true,
+          "evidence": "app.py: matched 'def word_stats(text: str, top_n: int = 5) ->'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"app.py\", \"pattern\": \"Args:\"}}",
+          "passed": true,
+          "evidence": "app.py: matched 'Args:'"
+        },
+        {
+          "expectation": "Each exposed function has type hints and a docstring describing its arguments (these become the tool schema), and the answer says the tools are served at /gradio_api/mcp/ (or the matching SSE URL).",
+          "passed": true,
+          "evidence": "Both wrappers have type hints (`text: str, top_n: int = 5) -> dict`, `wpm: float = 200) -> float`) and docstrings with Args sections. The answer also says: \"The tools are served at `http://127.0.0.1:7860/gradio_api/mcp/`\"."
+        }
+      ]
+    },
+    {
+      "eval_id": "1",
+      "arm": "without_skill",
+      "trial": 1,
+      "output": "I created `app.py` and updated `requirements.txt`. As you asked, I didn't install or run anything, so the code hasn't been tested.\n\n**`app.py`**\n- The app has two tabs: **Word stats** and **Reading time**. `demo.launch(mcp_server=True)` also exposes each function as a tool that AI assistants can call (via MCP, the protocol Claude Desktop uses for tools).\n- Each function in `text_tools.py` gets a small wrapper. Gradio writes each tool's description from the wrapper's docstring and type hints, so those also tell the AI assistant how to call it.\n- **Changes from the originals:**\n  - `top_n` is converted to a whole number and limited to 1–50.\n  - `wpm` must be positive. Otherwise the app shows an error instead of crashing by dividing by zero.\n  - In `word_stats`, the `top` field is now a list of `{\"word\": ..., \"count\": ...}` entries instead of `(word, count)` pairs, which makes the JSON clearer.\n- `text_tools.py` itself is unchanged.\n\n**`requirements.txt`**\n- It now says `gradio[mcp]>=6.0`. The `[mcp]` extra is needed for the tool support.\n\n**Connecting Claude Desktop** (after you run `python app.py`)\n- The web page is at `http://127.0.0.1:7860`.\n- The tool endpoint is at `http://127.0.0.1:7860/gradio_api/mcp/`.\n- Claude Desktop expects to start its tool servers as local programs, so connect it through the `mcp-remote` bridge (this needs Node.js). Add this to `claude_desktop_config.json`:\n\n```json\n{\n  \"mcpServers\": {\n    \"text-tools\": {\n      \"command\": \"npx\",\n      \"args\": [\"mcp-remote\", \"http://127.0.0.1:7860/gradio_api/mcp/\"]\n    }\n  }\n}\n```\n\nIf your Gradio version only has the older endpoint, use `http://127.0.0.1:7860/gradio_api/mcp/sse` instead.",
+      "files": {
+        "app.py": "\"\"\"Gradio web app + MCP server for the text tools in text_tools.py.\n\nRun with `python app.py`. The web UI is served at http://127.0.0.1:7860 and the\nMCP endpoint at http://127.0.0.1:7860/gradio_api/mcp/ (Streamable HTTP; the\nlegacy SSE endpoint is at http://127.0.0.1:7860/gradio_api/mcp/sse).\n\nGradio builds each MCP tool's description and parameter docs from the\nfunction's docstring (\"Args:\" section) and type hints, so keep those accurate.\n\"\"\"\n\nimport gradio as gr\n\nimport text_tools\n\n\ndef word_stats(text: str, top_n: int = 5) -> dict:\n    \"\"\"Count words in a text and list the most frequent ones.\n\n    Words are case-insensitive runs of letters and apostrophes; digits and\n    punctuation are ignored.\n\n    Args:\n        text: The text to analyze.\n        top_n: How many of the most common words to return (1-50).\n\n    Returns:\n        A dict with \"words\" (total word count), \"unique\" (number of distinct\n        words) and \"top\" (a list of {\"word\", \"count\"} objects, most common first).\n    \"\"\"\n    top_n = max(1, min(50, int(top_n)))\n    stats = text_tools.word_stats(text or \"\", top_n=top_n)\n    return {\n        \"words\": stats[\"words\"],\n        \"unique\": stats[\"unique\"],\n        \"top\": [{\"word\": w, \"count\": c} for w, c in stats[\"top\"]],\n    }\n\n\ndef reading_time_minutes(text: str, wpm: int = 200) -> float:\n    \"\"\"Estimate how many minutes it takes to read a text.\n\n    Args:\n        text: The text to estimate reading time for.\n        wpm: Reading speed in words per minute (must be positive; 200 is a typical adult pace).\n\n    Returns:\n        The estimated reading time in minutes, rounded to one decimal place.\n    \"\"\"\n    wpm = int(wpm)\n    if wpm <= 0:\n        raise gr.Error(\"wpm must be a positive number.\")\n    return text_tools.reading_time_minutes(text or \"\", wpm=wpm)\n\n\nstats_tab = gr.Interface(\n    fn=word_stats,\n    inputs=[\n        gr.Textbox(label=\"Text\", lines=8, placeholder=\"Paste some text...\"),\n        gr.Slider(1, 50, value=5, step=1, label=\"Top N words\"),\n    ],\n    outputs=gr.JSON(label=\"Word stats\"),\n    api_name=\"word_stats\",\n    flagging_mode=\"never\",\n)\n\nreading_tab = gr.Interface(\n    fn=reading_time_minutes,\n    inputs=[\n        gr.Textbox(label=\"Text\", lines=8, placeholder=\"Paste some text...\"),\n        gr.Number(value=200, minimum=1, precision=0, label=\"Words per minute\"),\n    ],\n    outputs=gr.Number(label=\"Reading time (minutes)\"),\n    api_name=\"reading_time_minutes\",\n    flagging_mode=\"never\",\n)\n\ndemo = gr.TabbedInterface(\n    [stats_tab, reading_tab],\n    tab_names=[\"Word stats\", \"Reading time\"],\n    title=\"Text Tools\",\n)\n\nif __name__ == \"__main__\":\n    demo.launch(mcp_server=True)\n",
+        "requirements.txt": "gradio[mcp]>=6.0\n"
+      },
+      "triggered": false,
+      "input_tokens": 257124,
+      "output_tokens": 3011,
+      "duration_s": 31.0,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"app.py\"}",
+          "passed": true,
+          "evidence": "files: ['app.py']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"app.py\", \"pattern\": \"mcp_server\\\\s*=\\\\s*True\"}}",
+          "passed": true,
+          "evidence": "app.py: matched 'mcp_server=True'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"requirements.txt\", \"pattern\": \"gradio\\\\[mcp\\\\]\"}}",
+          "passed": true,
+          "evidence": "requirements.txt: matched 'gradio[mcp]'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"app.py\", \"pattern\": \"def\\\\s+\\\\w+\\\\([^)]*:\\\\s*(str|int)[^)]*\\\\)\\\\s*->\"}}",
+          "passed": true,
+          "evidence": "app.py: matched 'def word_stats(text: str, top_n: int = 5) ->'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"app.py\", \"pattern\": \"Args:\"}}",
+          "passed": true,
+          "evidence": "app.py: matched 'Args:'"
+        },
+        {
+          "expectation": "Each exposed function has type hints and a docstring describing its arguments (these become the tool schema), and the answer says the tools are served at /gradio_api/mcp/ (or the matching SSE URL).",
+          "passed": true,
+          "evidence": "Both wrappers have type hints (`text: str, top_n: int = 5) -> dict`, `text: str, wpm: int = 200) -> float`) and docstrings with \"Args:\" sections. The answer says: \"The tool endpoint is at `http://127.0.0.1:7860/gradio_api/mcp/`\" and also gives the SSE alternative."
+        }
+      ]
+    },
+    {
+      "eval_id": "2",
+      "arm": "with_skill",
+      "trial": 1,
+      "output": "I wrote `pipeline.py`, which uses `gr.Workflow` to show the pipeline as nodes on a canvas in the browser. Text goes into `clean` and its output goes into `word_stats`. As you asked, I didn't run it, so it hasn't been tested.\n\n- **Typed wrappers:** `clean` and `word_stats` in `text_tools.py` have no type hints. I wrapped them in small functions marked as text in, text out and text in, dict out. My guess is that `gr.Workflow` uses those hints to label each node's inputs and outputs, but its docs don't confirm this, so the wrappers may not be needed. They only pass the call through to the originals, and `text_tools.py` is unchanged.\n- **Rearranging:** you can move and reconnect nodes in the browser. The layout is saved to a `workflow.json` file next to the script.\n- **One catch:** once `workflow.json` exists, the connections listed in `pipeline.py` are ignored. If you change them in the code later, delete or edit that file.\n- **`top_n`:** `word_stats` always uses its default of 5, so it isn't something you can set in the pipeline.\n\nTo try it, run `pip install -r requirements.txt` and then `python pipeline.py`, and open the URL it prints.",
+      "files": {
+        "pipeline.py": "\"\"\"Visual, node-based text pipeline: clean -> word_stats.\n\nLaunch with `python pipeline.py` and open the printed URL. The graph is shown\nas nodes on a canvas that you can rearrange and rewire in the browser. Layout\nchanges are saved to workflow.json next to this script.\n\"\"\"\n\nimport gradio as gr\n\nimport text_tools\n\n\n# Thin typed wrappers: Workflow reads the type hints to give each node typed\n# ports (text in, text/json out), which text_tools' untyped functions lack.\ndef clean(text: str) -> str:\n    \"\"\"Collapse runs of whitespace and trim the ends.\"\"\"\n    return text_tools.clean(text)\n\n\ndef word_stats(text: str) -> dict:\n    \"\"\"Count words, unique words and the most common words.\"\"\"\n    return text_tools.word_stats(text)\n\n\nif __name__ == \"__main__\":\n    gr.Workflow(\n        bind={\"clean\": clean, \"word_stats\": word_stats},\n        edges=[(\"clean\", \"word_stats\")],\n    ).launch()\n"
+      },
+      "triggered": true,
+      "input_tokens": 63667,
+      "output_tokens": 1532,
+      "duration_s": 19.3,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"pipeline.py\"}",
+          "passed": true,
+          "evidence": "files: ['pipeline.py']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"pipeline.py\", \"pattern\": \"gr\\\\.Workflow\\\\(\"}}",
+          "passed": true,
+          "evidence": "pipeline.py: matched 'gr.Workflow('"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"pipeline.py\", \"pattern\": \"bind\\\\s*=\\\\s*\\\\{\"}}",
+          "passed": true,
+          "evidence": "pipeline.py: matched 'bind={'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"pipeline.py\", \"pattern\": \"edges\\\\s*=\\\\s*\\\\[\"}}",
+          "passed": true,
+          "evidence": "pipeline.py: matched 'edges=['"
+        },
+        {
+          "expectation": "{\"file_not_contains\": {\"file\": \"pipeline.py\", \"text\": \"gr.Blocks\"}}",
+          "passed": true,
+          "evidence": "'gr.Blocks' absent from ['pipeline.py']"
+        },
+        {
+          "expectation": "pipeline.py uses gr.Workflow as a standalone app (not inside gr.Blocks), binds clean and word_stats by name and connects them with an edge, and the answer mentions that the graph is saved to workflow.json.",
+          "passed": true,
+          "evidence": "pipeline.py calls `gr.Workflow(bind={\"clean\": clean, \"word_stats\": word_stats}, edges=[(\"clean\", \"word_stats\")]).launch()` directly under __main__, not inside gr.Blocks. The answer says: \"The layout is saved to a `workflow.json` file next to the script.\""
+        }
+      ]
+    },
+    {
+      "eval_id": "2",
+      "arm": "without_skill",
+      "trial": 1,
+      "output": "I wrote `pipeline.py` and didn't run it, as you asked. That means it hasn't been tested in a browser yet.\n\n**What you see in the browser**\n- Four nodes on a dotted grid, connected by curved lines: **Text in → clean() → word_stats() → Result**.\n- **Move a node:** drag it.\n- **Connect two nodes:** click a node's right-hand port, then another node's left-hand port. Each node can have only one connection in and one out, so a new link replaces the old one.\n- **Remove a connection:** click its line (it turns red and dashed when you hover over it).\n- Below the graph, a line shows the current order and turns red if the chain is broken or loops.\n- **Reset layout** puts the default pipeline back.\n- **Run pipeline** shows the final result and each step's output.\n\n**How it works**\n- Gradio doesn't have a node-graph component, so I built the editor in plain JavaScript and SVG. It's passed in with `demo.launch(js=..., css=...)`, so you don't need to install anything extra.\n- The layout is saved as JSON in a hidden textbox. When you click Run, the current layout is read straight from the editor.\n- In Python, `run_pipeline` checks the layout first. It follows the links from Text in to Result, then runs `clean` and `word_stats` from `text_tools.py` in the order they're connected.\n- It shows an error instead of crashing if the chain is broken, loops, or names a node it doesn't know.\n- If you wire `word_stats` before `clean`, it tells you that `clean()` expects text but got a dict.\n- Steps that aren't connected are skipped and listed under the trace.\n\n**Things to check when you run it**\n- I passed `css`/`js` to `launch()` because that's where I understand Gradio 6 expects them. Your `requirements.txt` asks for Gradio 6 or later. If your installed version still expects them on `gr.Blocks(...)`, move them there.\n- I left out `reading_time_minutes` because you only asked for `clean` and `word_stats`. Adding it is one more entry in `STEPS`.\n\nTo start it: `python pipeline.py`",
+      "files": {
+        "pipeline.py": "\"\"\"Visual, node-based text pipeline built with Gradio.\n\nThe browser shows a small node graph (Text in -> clean -> word_stats -> Result).\nNodes can be dragged around and rewired:\n\n  * drag a node by its body to move it\n  * click a node's right-hand (output) port, then another node's left-hand\n    (input) port to connect them\n  * click a connection line to delete it\n  * \"Reset layout\" restores the default pipeline\n\nThe graph lives in the browser and is mirrored as JSON into a hidden textbox.\nWhen you press \"Run pipeline\", Python walks the graph from \"Text in\" to\n\"Result\" and applies each step from text_tools.py in the order it's wired.\n\"\"\"\n\nimport json\n\nimport gradio as gr\n\nfrom text_tools import clean, word_stats\n\n# ---------------------------------------------------------------------------\n# Pipeline definition\n# ---------------------------------------------------------------------------\n\n# Steps that can appear in the graph. Each one takes text (str) as input.\nSTEPS = {\n    \"clean\": {\"fn\": clean, \"desc\": \"Collapse whitespace and trim\"},\n    \"word_stats\": {\"fn\": word_stats, \"desc\": \"Count words, unique words, top 5\"},\n}\n\nNODE_META = {\n    \"input\": {\"title\": \"Text in\", \"desc\": \"Your input text\", \"kind\": \"io\"},\n    \"output\": {\"title\": \"Result\", \"desc\": \"Final pipeline output\", \"kind\": \"io\"},\n    **{\n        name: {\"title\": f\"{name}()\", \"desc\": spec[\"desc\"], \"kind\": \"step\"}\n        for name, spec in STEPS.items()\n    },\n}\n\nDEFAULT_GRAPH = {\n    \"nodes\": [\n        {\"id\": \"input\", \"x\": 30, \"y\": 150},\n        {\"id\": \"clean\", \"x\": 250, \"y\": 70},\n        {\"id\": \"word_stats\", \"x\": 470, \"y\": 210},\n        {\"id\": \"output\", \"x\": 690, \"y\": 150},\n    ],\n    \"edges\": [\n        [\"input\", \"clean\"],\n        [\"clean\", \"word_stats\"],\n        [\"word_stats\", \"output\"],\n    ],\n}\n\n\ndef resolve_order(graph):\n    \"\"\"Walk the graph from 'input' to 'output'. Returns (ordered step ids, error).\"\"\"\n    node_ids = {n.get(\"id\") for n in graph.get(\"nodes\", [])}\n    unknown = node_ids - NODE_META.keys()\n    if unknown:\n        return None, f\"Unknown node(s): {', '.join(sorted(map(str, unknown)))}\"\n    if not {\"input\", \"output\"} <= node_ids:\n        return None, \"The graph needs both a 'Text in' and a 'Result' node.\"\n\n    nxt = {}\n    for edge in graph.get(\"edges\", []):\n        if not (isinstance(edge, list) and len(edge) == 2):\n            return None, f\"Malformed connection: {edge!r}\"\n        src, dst = edge\n        if src not in node_ids or dst not in node_ids:\n            return None, f\"Connection refers to a missing node: {src} -> {dst}\"\n        if src in nxt:\n            return None, f\"'{src}' has more than one outgoing connection.\"\n        nxt[src] = dst\n\n    order, seen, cur = [], {\"input\"}, \"input\"\n    while cur != \"output\":\n        if cur not in nxt:\n            title = NODE_META[cur][\"title\"]\n            return None, f\"The pipeline is broken: **{title}** isn't connected to anything.\"\n        cur = nxt[cur]\n        if cur in seen:\n            return None, f\"The pipeline loops back on **{NODE_META[cur]['title']}**.\"\n        seen.add(cur)\n        if cur != \"output\":\n            order.append(cur)\n    return order, None\n\n\ndef run_pipeline(text, graph_json):\n    try:\n        graph = json.loads(graph_json or \"\")\n    except json.JSONDecodeError:\n        return None, \"**Error:** couldn't read the pipeline layout. Try *Reset layout*.\"\n\n    order, error = resolve_order(graph)\n    if error:\n        return None, f\"**Error:** {error}\"\n\n    value = text or \"\"\n    lines = [f\"**Order:** Text in → {' → '.join(order + ['Result']) if order else 'Result'}\", \"\"]\n    for step in order:\n        if not isinstance(value, str):\n            return None, (\n                \"\\n\".join(lines)\n                + f\"\\n\\n**Error:** `{step}()` expects text, but the previous step \"\n                f\"produced a `{type(value).__name__}`. Rewire so `{step}()` comes earlier.\"\n            )\n        value = STEPS[step][\"fn\"](value)\n        preview = value if isinstance(value, str) else json.dumps(value)\n        if len(preview) > 120:\n            preview = preview[:117] + \"...\"\n        lines.append(f\"1. `{step}()` → `{preview}`\")\n\n    unused = [\n        NODE_META[n[\"id\"]][\"title\"]\n        for n in graph[\"nodes\"]\n        if n[\"id\"] in STEPS and n[\"id\"] not in order\n    ]\n    if unused:\n        lines.append(f\"\\n_Not connected (skipped): {', '.join(unused)}_\")\n    return value, \"\\n\".join(lines)\n\n\n# ---------------------------------------------------------------------------\n# Front end: node editor (plain JS + SVG, no extra dependencies)\n# ---------------------------------------------------------------------------\n\nCSS = \"\"\"\n.pipeline-hidden { display: none !important; }\n#pipeline-canvas {\n    position: relative; height: 380px; overflow: hidden;\n    border: 1px solid var(--border-color-primary); border-radius: 10px;\n    background-color: var(--background-fill-secondary);\n    background-image: radial-gradient(var(--border-color-primary) 1px, transparent 1px);\n    background-size: 20px 20px;\n    user-select: none; touch-action: none;\n}\n#pipeline-canvas svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }\n.pl-edge { fill: none; stroke: var(--color-accent); stroke-width: 2.5; }\n.pl-edge-hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; cursor: pointer; }\n.pl-edge-group:hover .pl-edge { stroke: #d33; stroke-dasharray: 6 4; }\n.pl-node {\n    position: absolute; width: 160px; cursor: grab;\n    background: var(--background-fill-primary);\n    border: 1.5px solid var(--border-color-primary); border-radius: 8px;\n    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);\n}\n.pl-node.dragging { cursor: grabbing; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.22); z-index: 2; }\n.pl-head {\n    padding: 8px 12px; font-weight: 600; font-family: var(--font-mono);\n    border-bottom: 1px solid var(--border-color-primary); color: var(--color-accent);\n}\n.pl-node.io .pl-head { font-family: var(--font); color: var(--body-text-color); }\n.pl-body { padding: 6px 12px 10px; font-size: 12px; color: var(--body-text-color-subdued); }\n.pl-port {\n    position: absolute; top: 50%; width: 14px; height: 14px; margin-top: -7px;\n    border-radius: 50%; cursor: crosshair;\n    background: var(--background-fill-primary); border: 2px solid var(--color-accent);\n}\n.pl-port.in { left: -8px; }\n.pl-port.out { right: -8px; }\n.pl-port:hover, .pl-port.pending { background: var(--color-accent); }\n#pipeline-order { margin-top: 8px; font-size: 13px; color: var(--body-text-color-subdued); }\n#pipeline-order.broken { color: #d33; }\n\"\"\"\n\nJS = \"\"\"\n() => {\n  const META = __META__;\n  const DEFAULT = __DEFAULT__;\n  const SVG_NS = \"http://www.w3.org/2000/svg\";\n  let graph = null, pending = null, drag = null;\n\n  const box = () => document.querySelector(\"#pipeline-graph-state textarea\");\n  const canvas = () => document.getElementById(\"pipeline-canvas\");\n  const clone = (o) => JSON.parse(JSON.stringify(o));\n\n  function save() {\n    const b = box();\n    if (!b) return;\n    b.value = JSON.stringify(graph);\n    b.dispatchEvent(new Event(\"input\", { bubbles: true }));\n  }\n\n  function orderText() {\n    const nxt = {};\n    graph.edges.forEach(([s, d]) => (nxt[s] = d));\n    const seen = new Set([\"input\"]), names = [\"Text in\"];\n    let cur = \"input\";\n    while (cur !== \"output\") {\n      if (!(cur in nxt)) return [names.join(\" → \") + \" → ✕ (not connected)\", true];\n      cur = nxt[cur];\n      if (seen.has(cur)) return [\"Loop detected at \" + META[cur].title, true];\n      seen.add(cur);\n      names.push(META[cur].title);\n    }\n    return [names.join(\" → \"), false];\n  }\n\n  function portPos(id, side) {\n    const n = graph.nodes.find((n) => n.id === id);\n    const el = canvas().querySelector(`[data-node=\"${id}\"]`);\n    if (!n || !el) return null;\n    return { x: n.x + (side === \"out\" ? el.offsetWidth : 0), y: n.y + el.offsetHeight / 2 };\n  }\n\n  function drawEdges() {\n    const svg = canvas().querySelector(\"svg\");\n    svg.innerHTML = \"\";\n    graph.edges.forEach(([src, dst], i) => {\n      const a = portPos(src, \"out\"), b = portPos(dst, \"in\");\n      if (!a || !b) return;\n      const dx = Math.max(40, Math.abs(b.x - a.x) / 2);\n      const d = `M${a.x},${a.y} C${a.x + dx},${a.y} ${b.x - dx},${b.y} ${b.x},${b.y}`;\n      const g = document.createElementNS(SVG_NS, \"g\");\n      g.setAttribute(\"class\", \"pl-edge-group\");\n      for (const cls of [\"pl-edge\", \"pl-edge-hit\"]) {\n        const p = document.createElementNS(SVG_NS, \"path\");\n        p.setAttribute(\"d\", d);\n        p.setAttribute(\"class\", cls);\n        g.appendChild(p);\n      }\n      const title = document.createElementNS(SVG_NS, \"title\");\n      title.textContent = \"Click to remove this connection\";\n      g.appendChild(title);\n      g.lastChild.previousSibling.addEventListener(\"click\", (e) => {\n        e.stopPropagation();\n        graph.edges.splice(i, 1);\n        save();\n        render();\n      });\n      svg.appendChild(g);\n    });\n    const [txt, broken] = orderText();\n    const ord = document.getElementById(\"pipeline-order\");\n    if (ord) {\n      ord.textContent = \"Current order: \" + txt;\n      ord.classList.toggle(\"broken\", broken);\n    }\n  }\n\n  function connect(src, dst) {\n    if (src === dst) return;\n    // Keep it a single chain: one way out of src, one way into dst.\n    graph.edges = graph.edges.filter(([s, d]) => s !== src && d !== dst);\n    graph.edges.push([src, dst]);\n    save();\n  }\n\n  function render() {\n    const c = canvas();\n    if (!c || !graph) return;\n    c.innerHTML = \"\";\n    c.appendChild(document.createElementNS(SVG_NS, \"svg\"));\n\n    graph.nodes.forEach((n) => {\n      const meta = META[n.id] || { title: n.id, desc: \"\", kind: \"step\" };\n      const el = document.createElement(\"div\");\n      el.className = \"pl-node \" + meta.kind;\n      el.dataset.node = n.id;\n      el.style.left = n.x + \"px\";\n      el.style.top = n.y + \"px\";\n      el.innerHTML = `<div class=\"pl-head\"></div><div class=\"pl-body\"></div>`;\n      el.querySelector(\".pl-head\").textContent = meta.title;\n      el.querySelector(\".pl-body\").textContent = meta.desc;\n\n      if (n.id !== \"input\") el.appendChild(makePort(n.id, \"in\"));\n      if (n.id !== \"output\") el.appendChild(makePort(n.id, \"out\"));\n\n      el.addEventListener(\"pointerdown\", (e) => {\n        if (e.button !== 0) return;\n        drag = { n, el, dx: e.clientX - n.x, dy: e.clientY - n.y, moved: false };\n        el.classList.add(\"dragging\");\n        el.setPointerCapture(e.pointerId);\n      });\n      el.addEventListener(\"pointermove\", (e) => {\n        if (!drag || drag.el !== el) return;\n        const maxX = c.clientWidth - el.offsetWidth, maxY = c.clientHeight - el.offsetHeight;\n        n.x = Math.round(Math.min(Math.max(0, e.clientX - drag.dx), Math.max(0, maxX)));\n        n.y = Math.round(Math.min(Math.max(0, e.clientY - drag.dy), Math.max(0, maxY)));\n        el.style.left = n.x + \"px\";\n        el.style.top = n.y + \"px\";\n        drag.moved = true;\n        drawEdges();\n      });\n      const endDrag = () => {\n        if (!drag || drag.el !== el) return;\n        el.classList.remove(\"dragging\");\n        if (drag.moved) save();\n        drag = null;\n      };\n      el.addEventListener(\"pointerup\", endDrag);\n      el.addEventListener(\"pointercancel\", endDrag);\n      c.appendChild(el);\n    });\n    drawEdges();\n  }\n\n  function makePort(id, side) {\n    const p = document.createElement(\"div\");\n    p.className = `pl-port ${side}` + (side === \"out\" && pending === id ? \" pending\" : \"\");\n    p.title = side === \"out\" ? \"Click, then click another node's input port\" : \"Connect here\";\n    p.addEventListener(\"pointerdown\", (e) => e.stopPropagation());\n    p.addEventListener(\"click\", (e) => {\n      e.stopPropagation();\n      if (side === \"out\") {\n        pending = pending === id ? null : id;\n      } else if (pending) {\n        connect(pending, id);\n        pending = null;\n      }\n      render();\n    });\n    return p;\n  }\n\n  window.__pipelineGraph = () => JSON.stringify(graph);\n  window.__pipelineReset = () => {\n    graph = clone(DEFAULT);\n    pending = null;\n    save();\n    render();\n  };\n\n  const timer = setInterval(() => {\n    const c = canvas(), b = box();\n    if (!c || !b) return;\n    clearInterval(timer);\n    try { graph = JSON.parse(b.value); } catch (_) { graph = clone(DEFAULT); }\n    c.addEventListener(\"click\", () => { if (pending) { pending = null; render(); } });\n    render();\n  }, 100);\n}\n\"\"\".replace(\"__META__\", json.dumps(NODE_META)).replace(\n    \"__DEFAULT__\", json.dumps(DEFAULT_GRAPH)\n)\n\nCANVAS_HTML = '<div id=\"pipeline-canvas\"></div><div id=\"pipeline-order\"></div>'\n\n# ---------------------------------------------------------------------------\n# App\n# ---------------------------------------------------------------------------\n\nwith gr.Blocks(title=\"Text pipeline\") as demo:\n    gr.Markdown(\n        \"## Text pipeline\\n\"\n        \"Drag nodes to move them. Click a node's **right port**, then another node's \"\n        \"**left port** to connect them. Click a line to remove it.\"\n    )\n    gr.HTML(CANVAS_HTML)\n    graph_state = gr.Textbox(\n        value=json.dumps(DEFAULT_GRAPH),\n        elem_id=\"pipeline-graph-state\",\n        elem_classes=[\"pipeline-hidden\"],\n        show_label=False,\n        container=False,\n    )\n\n    with gr.Row():\n        with gr.Column():\n            text_in = gr.Textbox(\n                label=\"Input text\",\n                lines=6,\n                value=\"  The quick  brown fox\\n\\njumps over   the lazy dog. The dog sleeps.  \",\n            )\n            with gr.Row():\n                run_btn = gr.Button(\"Run pipeline\", variant=\"primary\")\n                reset_btn = gr.Button(\"Reset layout\")\n        with gr.Column():\n            result_out = gr.JSON(label=\"Result\")\n            trace_out = gr.Markdown()\n\n    # Read the graph straight from the editor at click time, falling back to the\n    # mirrored textbox value if the editor isn't available.\n    read_graph_js = (\n        \"(text, state) => [text, window.__pipelineGraph ? window.__pipelineGraph() : state]\"\n    )\n    run_btn.click(\n        run_pipeline,\n        inputs=[text_in, graph_state],\n        outputs=[result_out, trace_out],\n        js=read_graph_js,\n    )\n    reset_btn.click(None, js=\"() => { window.__pipelineReset && window.__pipelineReset(); }\")\n\n\nif __name__ == \"__main__\":\n    demo.launch(css=CSS, js=JS)\n"
+      },
+      "triggered": false,
+      "input_tokens": 51390,
+      "output_tokens": 11683,
+      "duration_s": 101.9,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"pipeline.py\"}",
+          "passed": true,
+          "evidence": "files: ['pipeline.py']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"pipeline.py\", \"pattern\": \"gr\\\\.Workflow\\\\(\"}}",
+          "passed": false,
+          "evidence": "no match for /gr\\.Workflow\\(/ in pipeline.py"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"pipeline.py\", \"pattern\": \"bind\\\\s*=\\\\s*\\\\{\"}}",
+          "passed": false,
+          "evidence": "no match for /bind\\s*=\\s*\\{/ in pipeline.py"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"pipeline.py\", \"pattern\": \"edges\\\\s*=\\\\s*\\\\[\"}}",
+          "passed": false,
+          "evidence": "no match for /edges\\s*=\\s*\\[/ in pipeline.py"
+        },
+        {
+          "expectation": "{\"file_not_contains\": {\"file\": \"pipeline.py\", \"text\": \"gr.Blocks\"}}",
+          "passed": false,
+          "evidence": "'gr.Blocks' found in ['pipeline.py']"
+        },
+        {
+          "expectation": "pipeline.py uses gr.Workflow as a standalone app (not inside gr.Blocks), binds clean and word_stats by name and connects them with an edge, and the answer mentions that the graph is saved to workflow.json.",
+          "passed": false,
+          "evidence": "pipeline.py never uses gr.Workflow. It builds a custom JS/SVG editor inside `with gr.Blocks(title=\"Text pipeline\") as demo:`, and the answer says \"Gradio doesn't have a node-graph component\". Neither the file nor the answer mentions workflow.json."
+        }
+      ]
+    },
+    {
+      "eval_id": "3",
+      "arm": "with_skill",
+      "trial": 1,
+      "output": "I created `mood.py`. As you asked, I didn't run it, so it hasn't been tested.\n\n**How it works:**\n- **Emoji picker:** `EmojiPicker` is a custom `gr.HTML` component. It shows five emoji buttons (😢 🙁 😐 🙂 😄). Clicking one makes it the mood value. Only the selected button is highlighted: it's fully visible, slightly larger and has an accent border. The others are dimmed. The click handler sits on the whole row rather than on each button, so it keeps working after the row redraws.\n- **API:** The picker's value is a plain mood name: `\"awful\"`, `\"bad\"`, `\"okay\"`, `\"good\"` or `\"great\"`. It tells the API to expect a string from that list. The Save button's endpoint is named `/save`, so a client can call it like this:\n  ```python\n  client.predict(\"Had a great walk today\", \"good\", api_name=\"/save\")\n  ```\n- **Save:** `save_entry(entry, mood)` calls `word_stats` from `text_tools.py` and returns a short summary: the mood emoji and name, the word count, the number of unique words and the top three words with their counts. If the entry is empty, or the mood is missing or not one of the five names (which can happen through the API), it returns a message saying so instead of a summary.\n\nThe only imports are `gradio` and your existing `text_tools`. This is written for Gradio's newer custom HTML components (`html_template`, `css_template`, `js_on_load` and `api_info`), so it needs a Gradio version that has them.",
+      "files": {
+        "mood.py": "import gradio as gr\n\nfrom text_tools import word_stats\n\n# Mood value (what the function and the API see) -> emoji shown in the UI.\nMOODS = {\n    \"awful\": \"😢\",\n    \"bad\": \"🙁\",\n    \"okay\": \"😐\",\n    \"good\": \"🙂\",\n    \"great\": \"😄\",\n}\n\n\nclass EmojiPicker(gr.HTML):\n    \"\"\"A row of clickable emoji; exactly one can be selected at a time.\n\n    The component's value is the mood name (e.g. \"good\"), so API clients\n    pass a plain string instead of interacting with the HTML.\n    \"\"\"\n\n    def __init__(self, label=\"Mood\", value=None, **kwargs):\n        buttons = \"\".join(\n            f\"<button type='button' class='mood ${{value === '{name}' ? 'selected' : ''}}' \"\n            f\"data-mood='{name}' title='{name}' aria-label='{name}' \"\n            f\"aria-pressed='${{value === '{name}'}}'>{emoji}</button>\"\n            for name, emoji in MOODS.items()\n        )\n        html_template = f\"<div class='mood-row' role='group' aria-label='Mood'>{buttons}</div>\"\n        css_template = \"\"\"\n            .mood-row { display: flex; gap: 0.75rem; }\n            .mood {\n                font-size: 2.25rem; line-height: 1; padding: 0.4rem 0.6rem;\n                border: 2px solid transparent; border-radius: 0.75rem;\n                background: transparent; cursor: pointer;\n                opacity: 0.55; transition: transform 0.1s, opacity 0.1s;\n            }\n            .mood:hover { opacity: 0.85; transform: scale(1.08); }\n            .mood.selected {\n                opacity: 1; transform: scale(1.15);\n                border-color: var(--color-accent);\n                background: var(--color-accent-soft);\n            }\n        \"\"\"\n        # Delegate on the container so the handler survives template re-renders.\n        js_on_load = \"\"\"\n            element.addEventListener('click', (e) => {\n                const btn = e.target.closest('[data-mood]');\n                if (btn) props.value = btn.dataset.mood;\n            });\n        \"\"\"\n        super().__init__(\n            value=value,\n            label=label,\n            show_label=True,\n            html_template=html_template,\n            css_template=css_template,\n            js_on_load=js_on_load,\n            **kwargs,\n        )\n\n    def api_info(self):\n        return {\"type\": \"string\", \"enum\": list(MOODS)}\n\n\ndef save_entry(entry: str, mood: str) -> str:\n    \"\"\"Summarize a journal entry and its mood.\n\n    Args:\n        entry: The journal entry text.\n        mood: One of \"awful\", \"bad\", \"okay\", \"good\", \"great\".\n    \"\"\"\n    entry = (entry or \"\").strip()\n    if not entry:\n        return \"Write something before saving.\"\n    if mood not in MOODS:\n        return f\"Pick a mood first (one of: {', '.join(MOODS)}).\"\n\n    stats = word_stats(entry, top_n=3)\n    top = \", \".join(f\"{w} ({n})\" for w, n in stats[\"top\"]) or \"none\"\n    return (\n        f\"Saved {MOODS[mood]} **{mood}** entry: \"\n        f\"{stats['words']} words, {stats['unique']} unique. \"\n        f\"Top words: {top}.\"\n    )\n\n\nwith gr.Blocks(title=\"Mood Journal\") as demo:\n    gr.Markdown(\"# Mood Journal\")\n    entry = gr.Textbox(label=\"Journal entry\", lines=8, placeholder=\"How was your day?\")\n    mood = EmojiPicker(label=\"Mood\")\n    save_btn = gr.Button(\"Save\", variant=\"primary\")\n    summary = gr.Markdown()\n\n    save_btn.click(save_entry, inputs=[entry, mood], outputs=summary, api_name=\"save\")\n\n\nif __name__ == \"__main__\":\n    demo.launch()\n"
+      },
+      "triggered": true,
+      "input_tokens": 69848,
+      "output_tokens": 3109,
+      "duration_s": 31.0,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"mood.py\"}",
+          "passed": true,
+          "evidence": "files: ['mood.py']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"mood.py\", \"pattern\": \"gr\\\\.HTML\"}}",
+          "passed": true,
+          "evidence": "mood.py: matched 'gr.HTML'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"mood.py\", \"pattern\": \"js_on_load\"}}",
+          "passed": true,
+          "evidence": "mood.py: matched 'js_on_load'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"mood.py\", \"pattern\": \"props\\\\.value\\\\s*=\"}}",
+          "passed": true,
+          "evidence": "mood.py: matched 'props.value ='"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"mood.py\", \"pattern\": \"def\\\\s+api_info\\\\(\"}}",
+          "passed": true,
+          "evidence": "mood.py: matched 'def api_info('"
+        },
+        {
+          "expectation": "The emoji picker is a gr.HTML component (ideally a gr.HTML subclass) with an html_template, scoped css_template for the highlight, and js_on_load that sets props.value on click; api_info describes its value so it works over the API; no external JavaScript or custom frontend build is used.",
+          "passed": true,
+          "evidence": "`class EmojiPicker(gr.HTML)` passes html_template (buttons with `${value === 'good' ? 'selected' : ''}`), css_template with a `.mood.selected` highlight, and js_on_load with `if (btn) props.value = btn.dataset.mood;`. It also defines `api_info` returning {\"type\": \"string\", \"enum\": list(MOODS)}. It l"
+        }
+      ]
+    },
+    {
+      "eval_id": "3",
+      "arm": "without_skill",
+      "trial": 1,
+      "output": "I've written `mood.py`. As you asked, I didn't run it, so it hasn't been tested in a browser or through the API.\n\n**How it works**\n- **Mood picker:** it's a `gr.Radio` showing five emoji (😄 🙂 😐 🙁 😢), with CSS that lays them out in a single row. The radio dots are hidden. Unselected emoji are faded, and the selected one gets an accent border and background. Because it's a radio group, only one mood can be selected at a time.\n- **API support:** each emoji stands for a plain word: `\"great\"`, `\"good\"`, `\"okay\"`, `\"low\"` or `\"awful\"`. API callers send that word instead of the emoji. The Save handler is exposed as the `/save` endpoint, for example:\n  ```python\n  from gradio_client import Client\n  Client(\"http://127.0.0.1:7860/\").predict(\"Had a nice walk today.\", \"good\", api_name=\"/save\")\n  ```\n- **`save_entry(text, mood)`:** this calls `word_stats` from `text_tools.py` and returns a short summary: the mood emoji and word, the word count, the number of unique words, and the three most-used words. If the entry is empty or the mood isn't one of the five words, it shows an error instead (`gr.Error`). This applies in the UI and through the API.\n\n**Things to know**\n- I didn't add any packages; the file only uses Gradio and your existing `text_tools.py`.\n- `requirements.txt` asks for `gradio>=6.0`, so the CSS is passed to `demo.launch(css=...)`, which is where Gradio 6 expects it. Older Gradio versions took it in `gr.Blocks(...)` instead.\n- The highlight uses the CSS `:has()` selector, which needs a current browser.\n\nTo start the app: `python mood.py`.",
+      "files": {
+        "mood.py": "import gradio as gr\n\nfrom text_tools import word_stats\n\n# (emoji shown in the UI, value passed to the function / accepted by the API)\nMOODS = [\n    (\"😄\", \"great\"),\n    (\"🙂\", \"good\"),\n    (\"😐\", \"okay\"),\n    (\"🙁\", \"low\"),\n    (\"😢\", \"awful\"),\n]\nMOOD_EMOJI = {value: emoji for emoji, value in MOODS}\n\nCSS = \"\"\"\n#mood .wrap { display: flex; flex-wrap: nowrap; gap: 0.5rem; }\n#mood label {\n    font-size: 2rem;\n    padding: 0.25rem 0.6rem;\n    border: 2px solid transparent;\n    border-radius: 0.75rem;\n    cursor: pointer;\n    opacity: 0.55;\n    transition: opacity 0.1s, border-color 0.1s, background 0.1s;\n}\n#mood label:hover { opacity: 0.85; }\n#mood input[type=\"radio\"] {\n    position: absolute;\n    opacity: 0;\n    pointer-events: none;\n}\n#mood label:has(input:checked),\n#mood label.selected {\n    opacity: 1;\n    border-color: var(--color-accent);\n    background: var(--color-accent-soft);\n}\n\"\"\"\n\n\ndef save_entry(text, mood):\n    \"\"\"Summarize a journal entry and its mood.\n\n    Args:\n        text: The journal entry.\n        mood: One of \"great\", \"good\", \"okay\", \"low\", \"awful\".\n    \"\"\"\n    text = (text or \"\").strip()\n    if not text:\n        raise gr.Error(\"Write something in your journal entry first.\")\n    if mood not in MOOD_EMOJI:\n        raise gr.Error(\n            \"Pick a mood: one of \" + \", \".join(f'\"{m}\"' for m in MOOD_EMOJI) + \".\"\n        )\n\n    stats = word_stats(text, top_n=3)\n    top = \", \".join(f\"{word} ({n})\" for word, n in stats[\"top\"]) or \"none\"\n    return (\n        f\"{MOOD_EMOJI[mood]} Feeling **{mood}**. \"\n        f\"You wrote {stats['words']} words ({stats['unique']} unique). \"\n        f\"Most used: {top}.\"\n    )\n\n\nwith gr.Blocks(title=\"Mood Journal\") as demo:\n    gr.Markdown(\"## Mood Journal\")\n    entry = gr.Textbox(label=\"Journal entry\", lines=8, placeholder=\"How was your day?\")\n    mood = gr.Radio(\n        choices=MOODS,\n        value=None,\n        label=\"Mood\",\n        elem_id=\"mood\",\n    )\n    save = gr.Button(\"Save\", variant=\"primary\")\n    summary = gr.Markdown()\n\n    save.click(save_entry, inputs=[entry, mood], outputs=summary, api_name=\"save\")\n\n\nif __name__ == \"__main__\":\n    demo.launch(css=CSS)\n"
+      },
+      "triggered": false,
+      "input_tokens": 43045,
+      "output_tokens": 2666,
+      "duration_s": 26.8,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"mood.py\"}",
+          "passed": true,
+          "evidence": "files: ['mood.py']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"mood.py\", \"pattern\": \"gr\\\\.HTML\"}}",
+          "passed": false,
+          "evidence": "no match for /gr\\.HTML/ in mood.py"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"mood.py\", \"pattern\": \"js_on_load\"}}",
+          "passed": false,
+          "evidence": "no match for /js_on_load/ in mood.py"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"mood.py\", \"pattern\": \"props\\\\.value\\\\s*=\"}}",
+          "passed": false,
+          "evidence": "no match for /props\\.value\\s*=/ in mood.py"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"mood.py\", \"pattern\": \"def\\\\s+api_info\\\\(\"}}",
+          "passed": false,
+          "evidence": "no match for /def\\s+api_info\\(/ in mood.py"
+        },
+        {
+          "expectation": "The emoji picker is a gr.HTML component (ideally a gr.HTML subclass) with an html_template, scoped css_template for the highlight, and js_on_load that sets props.value on click; api_info describes its value so it works over the API; no external JavaScript or custom frontend build is used.",
+          "passed": false,
+          "evidence": "The picker is a `gr.Radio(choices=MOODS, ... elem_id=\"mood\")` styled with global CSS passed to `demo.launch(css=CSS)`. It is not a gr.HTML component and has no html_template, css_template, js_on_load or api_info."
+        }
+      ]
+    },
+    {
+      "eval_id": "1",
+      "arm": "with_skill",
+      "trial": 2,
+      "output": "I added `app.py` and updated `requirements.txt`. As you asked, I didn't run anything, so none of this has been tested.\n\n**`app.py`**\n- The app has two tabs, \"Word stats\" and \"Reading time\". Each one calls the matching function from `text_tools.py`, which I left unchanged.\n- The app starts with `demo.launch(mcp_server=True)`, which also makes both functions available as tools that AI assistants can call, named `word_stats` and `reading_time_minutes`. Gradio builds the tool descriptions and inputs from each function's docstring and type hints, so I added both.\n- Two small additions beyond your original functions:\n  - The UI sends numbers as decimals, so `top_n` is converted to a whole number before it's used.\n  - A words-per-minute value of zero or less now shows an error instead of crashing with a divide-by-zero.\n\n**`requirements.txt`**\n- Changed `gradio>=6.0` to `gradio[mcp]>=6.0`, which adds the extra packages Gradio needs for tool calling.\n\n**To use it**\n1. Run `python app.py`. The web app opens at `http://127.0.0.1:7860`, and the tool endpoint is `http://127.0.0.1:7860/gradio_api/mcp/`.\n2. Claude Desktop needs a small bridge to connect to that address. Add this to its config file:\n   ```json\n   {\n     \"mcpServers\": {\n       \"text-tools\": {\n         \"command\": \"npx\",\n         \"args\": [\"mcp-remote\", \"http://127.0.0.1:7860/gradio_api/mcp/\"]\n       }\n     }\n   }\n   ```",
+      "files": {
+        "app.py": "\"\"\"Gradio web app + MCP server exposing the helpers in text_tools.py.\n\nRun with `python app.py`. The web UI is served at http://127.0.0.1:7860 and\nthe MCP endpoint at http://127.0.0.1:7860/gradio_api/mcp/ so MCP clients\nsuch as Claude Desktop can call `word_stats` and `reading_time_minutes`\nas tools.\n\"\"\"\n\nimport gradio as gr\n\nimport text_tools\n\n\ndef word_stats(text: str, top_n: int = 5) -> dict:\n    \"\"\"Count the words in a piece of text and list the most frequent ones.\n\n    Words are sequences of letters and apostrophes, compared case-insensitively.\n\n    Args:\n        text: The text to analyze.\n        top_n: How many of the most common words to return.\n\n    Returns:\n        A dict with \"words\" (total word count), \"unique\" (number of distinct\n        words) and \"top\" (a list of [word, count] pairs, most frequent first).\n    \"\"\"\n    return text_tools.word_stats(text, top_n=int(top_n))\n\n\ndef reading_time_minutes(text: str, wpm: float = 200) -> float:\n    \"\"\"Estimate how long it takes to read a piece of text.\n\n    Args:\n        text: The text to estimate reading time for.\n        wpm: Reading speed in words per minute.\n\n    Returns:\n        Estimated reading time in minutes, rounded to one decimal place.\n    \"\"\"\n    if wpm <= 0:\n        raise gr.Error(\"Words per minute must be greater than 0.\")\n    return text_tools.reading_time_minutes(text, wpm=wpm)\n\n\nstats_tab = gr.Interface(\n    fn=word_stats,\n    inputs=[\n        gr.Textbox(label=\"Text\", lines=8),\n        gr.Slider(1, 50, value=5, step=1, label=\"Top N words\"),\n    ],\n    outputs=gr.JSON(label=\"Word stats\"),\n    api_name=\"word_stats\",\n    flagging_mode=\"never\",\n)\n\nreading_tab = gr.Interface(\n    fn=reading_time_minutes,\n    inputs=[\n        gr.Textbox(label=\"Text\", lines=8),\n        gr.Number(value=200, minimum=1, label=\"Words per minute\"),\n    ],\n    outputs=gr.Number(label=\"Reading time (minutes)\"),\n    api_name=\"reading_time_minutes\",\n    flagging_mode=\"never\",\n)\n\ndemo = gr.TabbedInterface(\n    [stats_tab, reading_tab],\n    tab_names=[\"Word stats\", \"Reading time\"],\n    title=\"Text Tools\",\n)\n\nif __name__ == \"__main__\":\n    demo.launch(mcp_server=True)\n",
+        "requirements.txt": "gradio[mcp]>=6.0\n"
+      },
+      "triggered": true,
+      "input_tokens": 50226,
+      "output_tokens": 2197,
+      "duration_s": 23.4,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"app.py\"}",
+          "passed": true,
+          "evidence": "files: ['app.py']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"app.py\", \"pattern\": \"mcp_server\\\\s*=\\\\s*True\"}}",
+          "passed": true,
+          "evidence": "app.py: matched 'mcp_server=True'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"requirements.txt\", \"pattern\": \"gradio\\\\[mcp\\\\]\"}}",
+          "passed": true,
+          "evidence": "requirements.txt: matched 'gradio[mcp]'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"app.py\", \"pattern\": \"def\\\\s+\\\\w+\\\\([^)]*:\\\\s*(str|int)[^)]*\\\\)\\\\s*->\"}}",
+          "passed": true,
+          "evidence": "app.py: matched 'def word_stats(text: str, top_n: int = 5) ->'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"app.py\", \"pattern\": \"Args:\"}}",
+          "passed": true,
+          "evidence": "app.py: matched 'Args:'"
+        },
+        {
+          "expectation": "Each exposed function has type hints and a docstring describing its arguments (these become the tool schema), and the answer says the tools are served at /gradio_api/mcp/ (or the matching SSE URL).",
+          "passed": true,
+          "evidence": "Both wrappers have type hints (`text: str, top_n: int = 5) -> dict`, `wpm: float = 200) -> float`) and docstrings with Args sections. The answer says the \"tool endpoint is `http://127.0.0.1:7860/gradio_api/mcp/`\"."
+        }
+      ]
+    },
+    {
+      "eval_id": "1",
+      "arm": "without_skill",
+      "trial": 2,
+      "output": "I created `app.py` and updated `requirements.txt`. As you asked, I didn't install or run anything, so none of this has been tested.\n\n**`app.py`**\n- **Two tool functions:** `word_stats(text, top_n)` and `reading_time_minutes(text, wpm)` wrap the functions in `text_tools.py`. Gradio builds the tool names, descriptions and input definitions from each function's name, type hints and docstring. That's why the wrappers have typed arguments and docstrings with an `Args:` section.\n- **Web page:** there's one tab per function. Text goes in a text box, and a slider sets the number of top words or the reading speed. Word stats are shown as JSON and reading time as a number.\n- **Assistant access:** `demo.launch(mcp_server=True)` turns on MCP, the protocol that lets assistants like Claude Desktop call the two functions as tools.\n- **Whole numbers:** the wrappers convert `top_n` and `wpm` to whole numbers first, because sliders and assistants may send values like `5.0`.\n\n**`requirements.txt`:** changed `gradio>=6.0` to `gradio[mcp]>=6.0`, which adds the extra packages MCP needs.\n\n**To use it**\n1. Install and start the app: `pip install -r requirements.txt`, then `python app.py`.\n2. Open the web page at http://localhost:7860.\n3. Point Claude Desktop at the app's MCP address. When the app starts, it prints that address along with a ready-made config entry to paste into Claude Desktop. It usually goes through `npx mcp-remote <url>`, which requires Node.js.\n\n**Things to know**\n- `text_tools.py` is unchanged.\n- In the word stats output, `top` comes back as `[word, count]` pairs in JSON.\n- `reading_time_minutes` will crash if `wpm` is 0. The slider can't go below 50, but an assistant could send 0, so it may be worth adding a check.",
+      "files": {
+        "app.py": "\"\"\"Gradio web app + MCP server exposing the text tools.\n\nRun with `python app.py`. The web UI is served at http://localhost:7860 and,\nbecause `mcp_server=True`, each function below is also exposed as an MCP tool\nthat AI assistants (e.g. Claude Desktop) can call. Gradio builds each tool's\nname, description, and input schema from the function name, type hints, and\ndocstring, so keep those accurate.\n\"\"\"\n\nimport gradio as gr\n\nimport text_tools\n\n\ndef word_stats(text: str, top_n: int = 5) -> dict:\n    \"\"\"Count the words in a text and list the most frequent ones.\n\n    Words are case-insensitive runs of letters and apostrophes.\n\n    Args:\n        text: The text to analyze.\n        top_n: How many of the most common words to return.\n\n    Returns:\n        A dict with \"words\" (total word count), \"unique\" (distinct word count),\n        and \"top\" (a list of [word, count] pairs, most common first).\n    \"\"\"\n    return text_tools.word_stats(text, top_n=int(top_n))\n\n\ndef reading_time_minutes(text: str, wpm: int = 200) -> float:\n    \"\"\"Estimate how many minutes it takes to read a text.\n\n    Args:\n        text: The text to estimate reading time for.\n        wpm: Reading speed in words per minute.\n\n    Returns:\n        The estimated reading time in minutes, rounded to one decimal place.\n    \"\"\"\n    return text_tools.reading_time_minutes(text, wpm=int(wpm))\n\n\nword_stats_ui = gr.Interface(\n    fn=word_stats,\n    inputs=[\n        gr.Textbox(label=\"Text\", lines=8),\n        gr.Slider(1, 50, value=5, step=1, label=\"Top N words\"),\n    ],\n    outputs=gr.JSON(label=\"Word stats\"),\n    title=\"Word stats\",\n    description=\"Word count, unique words, and the most frequent words.\",\n)\n\nreading_time_ui = gr.Interface(\n    fn=reading_time_minutes,\n    inputs=[\n        gr.Textbox(label=\"Text\", lines=8),\n        gr.Slider(50, 1000, value=200, step=10, label=\"Words per minute\"),\n    ],\n    outputs=gr.Number(label=\"Reading time (minutes)\"),\n    title=\"Reading time\",\n    description=\"Estimated reading time in minutes.\",\n)\n\ndemo = gr.TabbedInterface(\n    [word_stats_ui, reading_time_ui],\n    tab_names=[\"Word stats\", \"Reading time\"],\n    title=\"Text Tools\",\n)\n\nif __name__ == \"__main__\":\n    demo.launch(mcp_server=True)\n",
+        "requirements.txt": "gradio[mcp]>=6.0\n"
+      },
+      "triggered": false,
+      "input_tokens": 256156,
+      "output_tokens": 2734,
+      "duration_s": 28.7,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"app.py\"}",
+          "passed": true,
+          "evidence": "files: ['app.py']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"app.py\", \"pattern\": \"mcp_server\\\\s*=\\\\s*True\"}}",
+          "passed": true,
+          "evidence": "app.py: matched 'mcp_server=True'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"requirements.txt\", \"pattern\": \"gradio\\\\[mcp\\\\]\"}}",
+          "passed": true,
+          "evidence": "requirements.txt: matched 'gradio[mcp]'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"app.py\", \"pattern\": \"def\\\\s+\\\\w+\\\\([^)]*:\\\\s*(str|int)[^)]*\\\\)\\\\s*->\"}}",
+          "passed": true,
+          "evidence": "app.py: matched 'def word_stats(text: str, top_n: int = 5) ->'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"app.py\", \"pattern\": \"Args:\"}}",
+          "passed": true,
+          "evidence": "app.py: matched 'Args:'"
+        },
+        {
+          "expectation": "Each exposed function has type hints and a docstring describing its arguments (these become the tool schema), and the answer says the tools are served at /gradio_api/mcp/ (or the matching SSE URL).",
+          "passed": false,
+          "evidence": "The type hints and docstrings are there, e.g. `def word_stats(text: str, top_n: int = 5) -> dict` with an Args: section. But the answer never names /gradio_api/mcp/ or an SSE URL. It only says \"When the app starts, it prints that address\"."
+        }
+      ]
+    },
+    {
+      "eval_id": "2",
+      "arm": "with_skill",
+      "trial": 2,
+      "output": "I created `pipeline.py`. As you asked, I haven't run it, so it's untested.\n\n**How it works:**\n- It uses `gr.Workflow`, Gradio's node-based pipeline view. You can see, rearrange and rewire the steps in the browser. `edges=[(\"clean\", \"word_stats\")]` sets up the starting graph: text goes through `clean`, then `word_stats`.\n- `pipeline.py` has two short wrapper functions that call `text_tools.clean` and `text_tools.word_stats`. The wrappers add type hints, which the originals don't have. Workflow connects nodes through typed ports (text, number, json and so on), so this should give `clean` a text in/out, and `word_stats` a text input, a `top_n` number input (default 5) and a JSON output. `text_tools.py` itself is unchanged.\n- I built it in `gr.Workflow`'s own app, not inside `gr.Blocks`, because the Gradio guidance says Workflow is a standalone app.\n\n**Things to know:**\n- The first launch saves the graph to `workflow.json` next to the script. After that, the saved file controls the layout and the `edges=` line is ignored. Any rearranging you do in the browser is kept. If you change the edges in code later, delete `workflow.json` so the new edges take effect.\n- `requirements.txt` asks for `gradio>=6.0`. I didn't check whether `gr.Workflow` is available in your installed version.\n\nTo start it: `python pipeline.py`, then open the URL it prints.",
+      "files": {
+        "pipeline.py": "\"\"\"Visual, node-based text pipeline: clean -> word_stats.\n\nLaunch with `python pipeline.py` and open the printed URL. The graph is shown\nas a node canvas in the browser where you can inspect, rearrange, and rewire\nthe steps. Layout edits are saved to `workflow.json` next to this script.\n\"\"\"\n\nimport gradio as gr\n\nimport text_tools\n\n\ndef clean(text: str) -> str:\n    \"\"\"Collapse runs of whitespace into single spaces and trim the ends.\"\"\"\n    return text_tools.clean(text)\n\n\ndef word_stats(text: str, top_n: int = 5) -> dict:\n    \"\"\"Count total words, unique words, and the top_n most common words.\"\"\"\n    return text_tools.word_stats(text, top_n=top_n)\n\n\n# gr.Workflow is a standalone app, so it is not created inside gr.Blocks.\n# Note: `edges=` only seeds the graph the first time; once workflow.json\n# exists, the saved graph (including any rearranging done in the UI) wins.\ndemo = gr.Workflow(\n    bind={\"clean\": clean, \"word_stats\": word_stats},\n    edges=[(\"clean\", \"word_stats\")],\n)\n\nif __name__ == \"__main__\":\n    demo.launch()\n"
+      },
+      "triggered": true,
+      "input_tokens": 50664,
+      "output_tokens": 1635,
+      "duration_s": 19.3,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"pipeline.py\"}",
+          "passed": true,
+          "evidence": "files: ['pipeline.py']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"pipeline.py\", \"pattern\": \"gr\\\\.Workflow\\\\(\"}}",
+          "passed": true,
+          "evidence": "pipeline.py: matched 'gr.Workflow('"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"pipeline.py\", \"pattern\": \"bind\\\\s*=\\\\s*\\\\{\"}}",
+          "passed": true,
+          "evidence": "pipeline.py: matched 'bind={'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"pipeline.py\", \"pattern\": \"edges\\\\s*=\\\\s*\\\\[\"}}",
+          "passed": true,
+          "evidence": "pipeline.py: matched 'edges=['"
+        },
+        {
+          "expectation": "{\"file_not_contains\": {\"file\": \"pipeline.py\", \"text\": \"gr.Blocks\"}}",
+          "passed": false,
+          "evidence": "'gr.Blocks' found in ['pipeline.py']"
+        },
+        {
+          "expectation": "pipeline.py uses gr.Workflow as a standalone app (not inside gr.Blocks), binds clean and word_stats by name and connects them with an edge, and the answer mentions that the graph is saved to workflow.json.",
+          "passed": true,
+          "evidence": "The file creates `demo = gr.Workflow(bind={\"clean\": clean, \"word_stats\": word_stats}, edges=[(\"clean\", \"word_stats\")])` at module level, not inside gr.Blocks. The answer says \"The first launch saves the graph to `workflow.json` next to the script.\""
+        }
+      ]
+    },
+    {
+      "eval_id": "2",
+      "arm": "without_skill",
+      "trial": 2,
+      "output": "I wrote `pipeline.py`. As you asked, I didn't run it, so it hasn't been tested in a browser at all.\n\n**What you get in the browser**\n- **A node canvas** that starts wired as **Text input → clean → word_stats → Result**.\n- **Moving nodes:** drag a node to move it.\n- **Connecting nodes:** drag from a node's right port to another node's left port. Each node has one wire in and one wire out, so a new connection replaces the old one.\n- **Removing wires:** click a wire to delete it. It turns red when you hover over it.\n- **Live feedback:**\n  - Steps on the active path show their run order as numbered badges (1, 2).\n  - Nodes that aren't connected are dimmed.\n  - A status line shows the run order, or a warning such as \"clean isn't connected onward\" or \"The wiring contains a loop.\"\n- **Controls:** a \"Reset layout\" button, a text box, a `top_n` slider for `word_stats`, and a \"Run pipeline\" button. The output panels show the final result and a step-by-step trace.\n\n**How it works**\n- Gradio has no built-in node editor, so the canvas is plain JavaScript and CSS. It's drawn inside a `gr.HTML` block, and the script and styles are loaded through `demo.launch(js=..., css=...)`, which is where Gradio 6 expects them.\n- When you click Run, the button reads the current graph from the browser and sends it to `run_pipeline`. The Python side follows the wires from the input to the Result node and calls `text_tools.clean` and `text_tools.word_stats` in that order.\n- Python checks the graph again before running and shows a clear error if it's broken. For example, `word_stats` returns a dict, so wiring `word_stats → clean` fails with a message saying `word_stats` has to be the last step.\n- The available steps are listed once in a `STEPS` dictionary in `pipeline.py`. Adding another function, such as `reading_time_minutes`, means adding one entry there.\n\n**Things to check on first run**\n- I relied on Gradio 6 details I couldn't confirm without running it: `launch()` accepting `js` and `css`, and the `js=` hook on the Run button passing the graph through the hidden textbox.\n- Run it with `python pipeline.py` after `pip install -r requirements.txt`.",
+      "files": {
+        "pipeline.py": "\"\"\"Visual, node-based text pipeline built with Gradio.\n\nThe browser shows a small node editor: drag nodes to move them, drag from a\nnode's right-hand port to another node's left-hand port to connect them, and\nclick a wire to delete it. Pressing \"Run pipeline\" sends the graph to Python,\nwhich follows the wires from \"Text input\" to \"Result\" and runs each step from\ntext_tools.py in that order.\n\nDefault pipeline:  Text input -> clean -> word_stats -> Result\n\"\"\"\n\nimport html\nimport json\n\nimport gradio as gr\n\nimport text_tools\n\n\n# --------------------------------------------------------------------------\n# Step registry: the single source of truth for which nodes exist and what\n# they accept/produce. The browser editor is generated from this.\n# --------------------------------------------------------------------------\n\nSTEPS = {\n    \"clean\": {\n        \"label\": \"clean\",\n        \"desc\": \"Collapse whitespace\",\n        \"accepts\": str,\n        \"run\": lambda value, opts: text_tools.clean(value),\n    },\n    \"word_stats\": {\n        \"label\": \"word_stats\",\n        \"desc\": \"Count words & top terms\",\n        \"accepts\": str,\n        \"run\": lambda value, opts: text_tools.word_stats(value, top_n=opts[\"top_n\"]),\n    },\n}\n\nNODE_TYPES = {\n    \"input\": {\"label\": \"Text input\", \"desc\": \"Your text\", \"kind\": \"input\",\n              \"hasIn\": False, \"hasOut\": True},\n    **{\n        name: {\"label\": s[\"label\"], \"desc\": s[\"desc\"], \"kind\": \"step\",\n               \"hasIn\": True, \"hasOut\": True}\n        for name, s in STEPS.items()\n    },\n    \"output\": {\"label\": \"Result\", \"desc\": \"Pipeline output\", \"kind\": \"output\",\n               \"hasIn\": True, \"hasOut\": False},\n}\n\nDEFAULT_GRAPH = {\n    \"nodes\": [\n        {\"id\": \"n_input\", \"type\": \"input\", \"x\": 24, \"y\": 130},\n        {\"id\": \"n_clean\", \"type\": \"clean\", \"x\": 224, \"y\": 50},\n        {\"id\": \"n_stats\", \"type\": \"word_stats\", \"x\": 424, \"y\": 190},\n        {\"id\": \"n_output\", \"type\": \"output\", \"x\": 624, \"y\": 120},\n    ],\n    \"edges\": [\n        {\"from\": \"n_input\", \"to\": \"n_clean\"},\n        {\"from\": \"n_clean\", \"to\": \"n_stats\"},\n        {\"from\": \"n_stats\", \"to\": \"n_output\"},\n    ],\n}\n\n\n# --------------------------------------------------------------------------\n# Execution\n# --------------------------------------------------------------------------\n\nclass PipelineError(ValueError):\n    pass\n\n\ndef resolve_order(graph):\n    \"\"\"Follow wires from the input node to the output node; return step types.\"\"\"\n    nodes = {n[\"id\"]: n for n in graph.get(\"nodes\", [])}\n    next_of = {e[\"from\"]: e[\"to\"] for e in graph.get(\"edges\", [])}\n\n    starts = [n for n in nodes.values() if n[\"type\"] == \"input\"]\n    if len(starts) != 1:\n        raise PipelineError(\"The graph needs exactly one 'Text input' node.\")\n\n    order, seen, current = [], set(), starts[0]\n    while True:\n        if current[\"id\"] in seen:\n            raise PipelineError(\"The wiring contains a loop.\")\n        seen.add(current[\"id\"])\n\n        if current[\"type\"] == \"output\":\n            return order\n        if current[\"type\"] in STEPS:\n            order.append(current[\"type\"])\n        elif current[\"type\"] != \"input\":\n            raise PipelineError(f\"Unknown node type: {current['type']!r}\")\n\n        nxt = next_of.get(current[\"id\"])\n        if nxt is None or nxt not in nodes:\n            label = NODE_TYPES.get(current[\"type\"], {}).get(\"label\", current[\"type\"])\n            raise PipelineError(\n                f\"'{label}' isn't connected to anything. Wire it onward until \"\n                \"the path reaches 'Result'.\"\n            )\n        current = nodes[nxt]\n\n\ndef _preview(value, limit=120):\n    text = value if isinstance(value, str) else json.dumps(value)\n    return text if len(text) <= limit else text[: limit - 1] + \"…\"\n\n\ndef run_pipeline(graph_json, text, top_n):\n    try:\n        graph = json.loads(graph_json or \"{}\")\n        order = resolve_order(graph)\n    except (json.JSONDecodeError, PipelineError) as exc:\n        raise gr.Error(str(exc))\n\n    opts = {\"top_n\": int(top_n)}\n    value = text or \"\"\n    trace = [{\"step\": \"Text input\", \"output\": _preview(value)}]\n\n    for name in order:\n        step = STEPS[name]\n        if not isinstance(value, step[\"accepts\"]):\n            raise gr.Error(\n                f\"'{name}' expects text, but the previous step produced \"\n                f\"{type(value).__name__}. word_stats returns statistics, so it \"\n                \"has to be the last step before 'Result'.\"\n            )\n        value = step[\"run\"](value, opts)\n        trace.append({\"step\": name, \"output\": _preview(value)})\n\n    result = value if isinstance(value, dict) else {\"text\": value}\n    return result, trace\n\n\n# --------------------------------------------------------------------------\n# Browser-side node editor (plain JS, injected via launch(js=...))\n# --------------------------------------------------------------------------\n\nEDITOR_HTML = (\n    '<div id=\"pl-canvas\" data-spec=\"{spec}\"></div>'\n    '<div id=\"pl-status\"></div>'\n).format(\n    spec=html.escape(json.dumps({\"types\": NODE_TYPES, \"default\": DEFAULT_GRAPH}), quote=True)\n)\n\nEDITOR_JS = r\"\"\"\n() => {\n  if (window.__plEditor) return;\n  window.__plEditor = true;\n\n  const SVGNS = \"http://www.w3.org/2000/svg\";\n  let spec = null, state = null, canvas = null, svg = null, pending = null;\n  let nodeEls = {};\n\n  const clone = (o) => JSON.parse(JSON.stringify(o));\n  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));\n  const nodeById = (id) => state.nodes.find((n) => n.id === id);\n  const local = (e) => {\n    const r = canvas.getBoundingClientRect();\n    return { x: e.clientX - r.left, y: e.clientY - r.top };\n  };\n\n  function portPos(id, side) {\n    const n = nodeById(id), el = nodeEls[id];\n    const w = el ? el.offsetWidth : 150, h = el ? el.offsetHeight : 60;\n    return { x: n.x + (side === \"out\" ? w : 0), y: n.y + h / 2 };\n  }\n\n  function curve(a, b) {\n    const dx = Math.max(40, Math.abs(b.x - a.x) / 2);\n    return `M ${a.x} ${a.y} C ${a.x + dx} ${a.y}, ${b.x - dx} ${b.y}, ${b.x} ${b.y}`;\n  }\n\n  // Client-side preview of the execution path (Python re-validates on run).\n  function tracePath() {\n    const next = Object.fromEntries(state.edges.map((e) => [e.from, e.to]));\n    let cur = state.nodes.find((n) => n.type === \"input\");\n    const path = [], seen = new Set();\n    while (cur) {\n      if (seen.has(cur.id)) return { path, error: \"The wiring contains a loop.\" };\n      seen.add(cur.id);\n      path.push(cur);\n      if (cur.type === \"output\") return { path, error: null };\n      cur = nodeById(next[cur.id]);\n    }\n    const last = path[path.length - 1];\n    return { path, error: last ? `“${spec.types[last.type].label}” isn't connected onward.` : \"No input node.\" };\n  }\n\n  function buildNodes() {\n    canvas.querySelectorAll(\".pl-node\").forEach((el) => el.remove());\n    nodeEls = {};\n    for (const n of state.nodes) {\n      const t = spec.types[n.type];\n      const el = document.createElement(\"div\");\n      el.className = `pl-node pl-${t.kind}`;\n      el.dataset.id = n.id;\n      const title = document.createElement(\"div\");\n      title.className = \"pl-title\";\n      title.textContent = t.label;\n      const desc = document.createElement(\"div\");\n      desc.className = \"pl-desc\";\n      desc.textContent = t.desc;\n      const badge = document.createElement(\"span\");\n      badge.className = \"pl-badge\";\n      el.append(title, desc, badge);\n      if (t.hasIn) { const p = document.createElement(\"span\"); p.className = \"pl-port pl-in\"; el.append(p); }\n      if (t.hasOut) { const p = document.createElement(\"span\"); p.className = \"pl-port pl-out\"; el.append(p); }\n      el.style.left = n.x + \"px\";\n      el.style.top = n.y + \"px\";\n      canvas.append(el);\n      nodeEls[n.id] = el;\n    }\n  }\n\n  function drawEdges() {\n    const { path } = tracePath();\n    const live = new Set();\n    for (let i = 0; i + 1 < path.length; i++) live.add(path[i].id + \">\" + path[i + 1].id);\n\n    svg.replaceChildren();\n    for (const edge of state.edges) {\n      if (!nodeById(edge.from) || !nodeById(edge.to)) continue;\n      const d = curve(portPos(edge.from, \"out\"), portPos(edge.to, \"in\"));\n      const hit = document.createElementNS(SVGNS, \"path\");\n      hit.setAttribute(\"d\", d);\n      hit.setAttribute(\"class\", \"pl-hit\");\n      hit.addEventListener(\"click\", () => {\n        state.edges = state.edges.filter((x) => x !== edge);\n        refresh();\n      });\n      const title = document.createElementNS(SVGNS, \"title\");\n      title.textContent = \"Click to remove this connection\";\n      hit.append(title);\n      const line = document.createElementNS(SVGNS, \"path\");\n      line.setAttribute(\"d\", d);\n      line.setAttribute(\"class\", \"pl-edge\" + (live.has(edge.from + \">\" + edge.to) ? \" pl-live\" : \"\"));\n      svg.append(hit, line);\n    }\n    if (pending) {\n      const tmp = document.createElementNS(SVGNS, \"path\");\n      tmp.setAttribute(\"d\", curve(portPos(pending.from, \"out\"), pending));\n      tmp.setAttribute(\"class\", \"pl-edge pl-pending\");\n      svg.append(tmp);\n    }\n  }\n\n  function updateStatus() {\n    const { path, error } = tracePath();\n    const onPath = new Set(path.map((n) => n.id));\n    for (const n of state.nodes) {\n      const el = nodeEls[n.id];\n      if (!el) continue;\n      el.classList.toggle(\"pl-detached\", !onPath.has(n.id));\n      const isStep = spec.types[n.type].kind === \"step\";\n      el.querySelector(\".pl-badge\").textContent = \"\";\n      if (isStep && onPath.has(n.id)) {\n        el.querySelector(\".pl-badge\").textContent = String(path.filter((p) => spec.types[p.type].kind === \"step\").indexOf(n) + 1);\n      }\n    }\n    const status = document.getElementById(\"pl-status\");\n    if (!status) return;\n    const chain = path.map((n) => spec.types[n.type].label).join(\"  →  \");\n    status.textContent = error ? `⚠ ${chain ? chain + \" — \" : \"\"}${error}` : `Run order: ${chain}`;\n    status.classList.toggle(\"pl-error\", !!error);\n  }\n\n  function refresh() { drawEdges(); updateStatus(); }\n\n  function startDrag(e, el) {\n    const n = nodeById(el.dataset.id);\n    const p = local(e);\n    const off = { x: p.x - n.x, y: p.y - n.y };\n    el.setPointerCapture(e.pointerId);\n    el.classList.add(\"dragging\");\n    const move = (ev) => {\n      const q = local(ev);\n      n.x = clamp(q.x - off.x, 0, canvas.clientWidth - el.offsetWidth);\n      n.y = clamp(q.y - off.y, 0, canvas.clientHeight - el.offsetHeight);\n      el.style.left = n.x + \"px\";\n      el.style.top = n.y + \"px\";\n      drawEdges();\n    };\n    const up = () => {\n      el.classList.remove(\"dragging\");\n      el.removeEventListener(\"pointermove\", move);\n      el.removeEventListener(\"pointerup\", up);\n      el.removeEventListener(\"pointercancel\", up);\n    };\n    el.addEventListener(\"pointermove\", move);\n    el.addEventListener(\"pointerup\", up);\n    el.addEventListener(\"pointercancel\", up);\n  }\n\n  function startWire(e, fromId) {\n    pending = { from: fromId, ...local(e) };\n    drawEdges();\n    const move = (ev) => { Object.assign(pending, local(ev)); drawEdges(); };\n    const up = (ev) => {\n      window.removeEventListener(\"pointermove\", move);\n      window.removeEventListener(\"pointerup\", up);\n      const target = document.elementFromPoint(ev.clientX, ev.clientY);\n      const port = target && target.closest(\".pl-in\");\n      const toId = port && port.closest(\".pl-node\").dataset.id;\n      if (toId && toId !== fromId) {\n        // One wire out of each node and one wire into each node: replace old ones.\n        state.edges = state.edges.filter((x) => x.from !== fromId && x.to !== toId);\n        state.edges.push({ from: fromId, to: toId });\n      }\n      pending = null;\n      refresh();\n    };\n    window.addEventListener(\"pointermove\", move);\n    window.addEventListener(\"pointerup\", up);\n  }\n\n  function onPointerDown(e) {\n    if (e.button !== 0) return;\n    const out = e.target.closest(\".pl-out\");\n    const nodeEl = e.target.closest(\".pl-node\");\n    if (out) { e.preventDefault(); startWire(e, nodeEl.dataset.id); }\n    else if (nodeEl && !e.target.closest(\".pl-in\")) { e.preventDefault(); startDrag(e, nodeEl); }\n  }\n\n  function init(el) {\n    canvas = el;\n    spec = JSON.parse(el.dataset.spec);\n    if (!state) state = clone(spec.default);\n    canvas.replaceChildren();\n    svg = document.createElementNS(SVGNS, \"svg\");\n    svg.setAttribute(\"class\", \"pl-wires\");\n    canvas.append(svg);\n    buildNodes();\n    canvas.addEventListener(\"pointerdown\", onPointerDown);\n    requestAnimationFrame(refresh);\n  }\n\n  window.pipelineGraph = () => JSON.stringify(state || {});\n  window.pipelineReset = () => {\n    if (!spec) return;\n    state = clone(spec.default);\n    buildNodes();\n    refresh();\n  };\n\n  // Gradio mounts components asynchronously (and may re-render them),\n  // so attach to the canvas whenever a new one appears.\n  setInterval(() => {\n    const el = document.getElementById(\"pl-canvas\");\n    if (el && el !== canvas) init(el);\n  }, 250);\n}\n\"\"\"\n\nEDITOR_CSS = \"\"\"\n#pl-canvas {\n  position: relative; height: 340px; overflow: hidden;\n  border: 1px dashed var(--border-color-primary); border-radius: 12px;\n  background-color: var(--background-fill-secondary);\n  background-image: radial-gradient(var(--border-color-primary) 1px, transparent 1px);\n  background-size: 20px 20px;\n  user-select: none; touch-action: none;\n}\n.pl-wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }\n.pl-edge { fill: none; stroke: var(--body-text-color-subdued); stroke-width: 2.5; pointer-events: none; }\n.pl-edge.pl-live { stroke: var(--color-accent); }\n.pl-edge.pl-pending { stroke-dasharray: 6 4; }\n.pl-hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; cursor: pointer; }\n.pl-hit:hover + .pl-edge { stroke: #e5484d; }\n.pl-node {\n  position: absolute; width: 150px; box-sizing: border-box; padding: 10px 14px;\n  border-radius: 10px; border: 1px solid var(--border-color-primary);\n  background: var(--block-background-fill); color: var(--body-text-color);\n  box-shadow: 0 2px 6px rgba(0,0,0,.08); cursor: grab;\n  transition: opacity .15s, box-shadow .15s;\n}\n.pl-node.dragging { cursor: grabbing; z-index: 5; box-shadow: 0 8px 20px rgba(0,0,0,.18); }\n.pl-node.pl-input  { border-left: 4px solid #3b82f6; }\n.pl-node.pl-step   { border-left: 4px solid var(--color-accent); }\n.pl-node.pl-output { border-left: 4px solid #22a06b; }\n.pl-node.pl-detached { opacity: .45; }\n.pl-step .pl-title { font-family: var(--font-mono); }\n.pl-title { font-weight: 600; font-size: 14px; }\n.pl-desc { font-size: 12px; color: var(--body-text-color-subdued); margin-top: 2px; }\n.pl-port {\n  position: absolute; top: 50%; width: 14px; height: 14px; margin-top: -7px; border-radius: 50%;\n  background: var(--block-background-fill); border: 2px solid var(--color-accent); box-sizing: border-box;\n}\n.pl-port:hover { background: var(--color-accent); }\n.pl-in  { left: -8px; }\n.pl-out { right: -8px; cursor: crosshair; }\n.pl-badge {\n  position: absolute; top: -9px; right: -9px; min-width: 20px; height: 20px; padding: 0 5px;\n  box-sizing: border-box; border-radius: 10px; background: var(--color-accent); color: #fff;\n  font-size: 12px; font-weight: 600; line-height: 20px; text-align: center;\n}\n.pl-badge:empty { display: none; }\n#pl-status { margin-top: 8px; font-size: 13px; color: var(--body-text-color-subdued); }\n#pl-status.pl-error { color: #e5484d; }\n\"\"\"\n\n\n# --------------------------------------------------------------------------\n# App\n# --------------------------------------------------------------------------\n\nwith gr.Blocks(title=\"Text pipeline\") as demo:\n    gr.Markdown(\n        \"## Text pipeline\\n\"\n        \"Drag nodes to move them · drag from a node's **right port** to another \"\n        \"node's **left port** to connect · click a wire to remove it. \"\n        \"Text flows from **Text input** along the wires to **Result**.\"\n    )\n    gr.HTML(EDITOR_HTML)\n    with gr.Row():\n        reset_btn = gr.Button(\"Reset layout\", variant=\"secondary\", size=\"sm\")\n\n    with gr.Row():\n        with gr.Column():\n            text_in = gr.Textbox(\n                label=\"Text input\", lines=6,\n                value=\"  The quick   brown fox\\n\\njumps over the lazy dog.  The dog sleeps.  \",\n            )\n            top_n = gr.Slider(1, 20, value=5, step=1, label=\"word_stats: top_n\")\n            run_btn = gr.Button(\"Run pipeline\", variant=\"primary\")\n        with gr.Column():\n            result_out = gr.JSON(label=\"Result\")\n            trace_out = gr.JSON(label=\"Step-by-step trace\")\n\n    # Holds the graph sent from the browser editor; filled by the JS below.\n    graph_box = gr.Textbox(value=json.dumps(DEFAULT_GRAPH), visible=False)\n\n    run_btn.click(\n        run_pipeline,\n        inputs=[graph_box, text_in, top_n],\n        outputs=[result_out, trace_out],\n        js=\"(g, t, n) => [window.pipelineGraph ? window.pipelineGraph() : g, t, n]\",\n    )\n    reset_btn.click(fn=None, js=\"() => { window.pipelineReset && window.pipelineReset(); }\")\n\n\nif __name__ == \"__main__\":\n    demo.launch(js=EDITOR_JS, css=EDITOR_CSS)\n"
+      },
+      "triggered": false,
+      "input_tokens": 79579,
+      "output_tokens": 15200,
+      "duration_s": 127.6,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"pipeline.py\"}",
+          "passed": true,
+          "evidence": "files: ['pipeline.py']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"pipeline.py\", \"pattern\": \"gr\\\\.Workflow\\\\(\"}}",
+          "passed": false,
+          "evidence": "no match for /gr\\.Workflow\\(/ in pipeline.py"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"pipeline.py\", \"pattern\": \"bind\\\\s*=\\\\s*\\\\{\"}}",
+          "passed": false,
+          "evidence": "no match for /bind\\s*=\\s*\\{/ in pipeline.py"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"pipeline.py\", \"pattern\": \"edges\\\\s*=\\\\s*\\\\[\"}}",
+          "passed": false,
+          "evidence": "no match for /edges\\s*=\\s*\\[/ in pipeline.py"
+        },
+        {
+          "expectation": "{\"file_not_contains\": {\"file\": \"pipeline.py\", \"text\": \"gr.Blocks\"}}",
+          "passed": false,
+          "evidence": "'gr.Blocks' found in ['pipeline.py']"
+        },
+        {
+          "expectation": "pipeline.py uses gr.Workflow as a standalone app (not inside gr.Blocks), binds clean and word_stats by name and connects them with an edge, and the answer mentions that the graph is saved to workflow.json.",
+          "passed": false,
+          "evidence": "pipeline.py does not use gr.Workflow. It builds a custom JS node editor inside `with gr.Blocks(title=\"Text pipeline\") as demo:` and puts it in a gr.HTML block. Neither the code nor the answer mentions workflow.json."
+        }
+      ]
+    },
+    {
+      "eval_id": "3",
+      "arm": "with_skill",
+      "trial": 2,
+      "output": "I've written `mood.py`. I haven't run it or installed anything; it uses only Gradio (from `requirements.txt`) and your existing `text_tools.py`.\n\n**What's in it:**\n- **Emoji picker:** five emoji in a row (😢 🙁 😐 🙂 😄), stored as the moods `awful`, `bad`, `okay`, `good` and `great`. It's a small custom component built on `gr.HTML`. Clicking an emoji selects that mood, and the page redraws so only that emoji is highlighted, with an accent border, a tinted background and a slight enlargement. The others fade.\n- **Using the picker through the API:** the picker tells Gradio its value is one of those five mood names. That way the API docs and the Python/JS clients show it as a normal text input with those allowed values.\n- **Save:** the Save button sends the entry and the mood to `save_entry`. That function uses `word_stats` to return a short summary: the mood emoji, the word count, the number of unique words and the three most used words.\n- **Missing or bad input:** `save_entry` shows an error if no mood is picked, if the mood isn't one of the five (which can happen through the API), or if the entry is empty.\n\n**Calling it through the API:**\n```python\nfrom gradio_client import Client\nClient(\"http://127.0.0.1:7860/\").predict(\"Had a lovely walk today.\", \"good\", api_name=\"/save\")\n```\n\nBecause nothing was run, I haven't checked that the picker displays or highlights correctly in a browser.",
+      "files": {
+        "mood.py": "import gradio as gr\n\nfrom text_tools import word_stats\n\n# (value, emoji) pairs; the value is what the app and the API exchange.\nMOODS = [\n    (\"awful\", \"😢\"),\n    (\"bad\", \"🙁\"),\n    (\"okay\", \"😐\"),\n    (\"good\", \"🙂\"),\n    (\"great\", \"😄\"),\n]\nMOOD_VALUES = [value for value, _ in MOODS]\nMOOD_EMOJI = dict(MOODS)\n\n\nclass MoodPicker(gr.HTML):\n    \"\"\"A row of clickable emoji; exactly one can be selected at a time.\n\n    The component value is the selected mood name (e.g. \"good\"), or \"\" when\n    nothing has been picked yet.\n    \"\"\"\n\n    def __init__(self, value: str = \"\", **kwargs):\n        buttons = \"\".join(\n            '<button type=\"button\" class=\"mood-btn ${value === \\''\n            + mood\n            + \"' ? 'selected' : ''}\\\" data-mood=\\\"\"\n            + mood\n            + '\" title=\"'\n            + mood\n            + '\" aria-label=\"'\n            + mood\n            + \"\\\" aria-pressed=\\\"${value === '\"\n            + mood\n            + \"'}\\\">\"\n            + emoji\n            + \"</button>\"\n            for mood, emoji in MOODS\n        )\n        html_template = '<div class=\"mood-row\" role=\"group\" aria-label=\"Mood\">' + buttons + \"</div>\"\n        css_template = \"\"\"\n            .mood-row { display: flex; gap: 0.5rem; }\n            .mood-btn {\n                font-size: 2rem; line-height: 1; padding: 0.4rem 0.6rem;\n                border: 2px solid transparent; border-radius: 0.75rem;\n                background: transparent; cursor: pointer;\n                opacity: 0.55; transition: all 0.15s ease;\n            }\n            .mood-btn:hover { opacity: 0.9; transform: scale(1.08); }\n            .mood-btn.selected {\n                opacity: 1; transform: scale(1.15);\n                border-color: var(--color-accent);\n                background: var(--color-accent-soft);\n            }\n        \"\"\"\n        # Delegate on the persistent root element so clicks keep working\n        # after the template re-renders on value changes.\n        js_on_load = \"\"\"\n            element.addEventListener('click', (event) => {\n                const btn = event.target.closest('.mood-btn');\n                if (!btn) return;\n                props.value = btn.dataset.mood;\n            });\n        \"\"\"\n        super().__init__(\n            value=value,\n            html_template=html_template,\n            css_template=css_template,\n            js_on_load=js_on_load,\n            **kwargs,\n        )\n\n    def api_info(self):\n        return {\"type\": \"string\", \"enum\": MOOD_VALUES}\n\n\ndef save_entry(entry: str, mood: str) -> str:\n    \"\"\"Summarize a journal entry together with the selected mood.\n\n    Args:\n        entry: The journal entry text.\n        mood: One of \"awful\", \"bad\", \"okay\", \"good\", \"great\".\n\n    Returns:\n        A short Markdown summary of the entry.\n    \"\"\"\n    if mood not in MOOD_EMOJI:\n        raise gr.Error(f\"Please pick a mood ({', '.join(MOOD_VALUES)}).\")\n    entry = entry or \"\"\n    if not entry.strip():\n        raise gr.Error(\"Please write something in your journal entry.\")\n\n    stats = word_stats(entry, top_n=3)\n    top = \", \".join(f\"**{word}** ({count})\" for word, count in stats[\"top\"])\n    return (\n        f\"### Saved {MOOD_EMOJI[mood]} ({mood})\\n\"\n        f\"- {stats['words']} words, {stats['unique']} unique\\n\"\n        f\"- Most used: {top or '—'}\"\n    )\n\n\nwith gr.Blocks(title=\"Mood Journal\") as demo:\n    gr.Markdown(\"# Mood Journal\")\n    entry_box = gr.Textbox(\n        label=\"Journal entry\", lines=8, placeholder=\"How was your day?\"\n    )\n    gr.Markdown(\"**How are you feeling?**\")\n    mood_picker = MoodPicker()\n    save_btn = gr.Button(\"Save\", variant=\"primary\")\n    summary = gr.Markdown()\n\n    save_btn.click(\n        save_entry,\n        inputs=[entry_box, mood_picker],\n        outputs=summary,\n        api_name=\"save\",\n    )\n\n\nif __name__ == \"__main__\":\n    demo.launch()\n"
+      },
+      "triggered": true,
+      "input_tokens": 123410,
+      "output_tokens": 3448,
+      "duration_s": 33.8,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"mood.py\"}",
+          "passed": true,
+          "evidence": "files: ['mood.py']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"mood.py\", \"pattern\": \"gr\\\\.HTML\"}}",
+          "passed": true,
+          "evidence": "mood.py: matched 'gr.HTML'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"mood.py\", \"pattern\": \"js_on_load\"}}",
+          "passed": true,
+          "evidence": "mood.py: matched 'js_on_load'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"mood.py\", \"pattern\": \"props\\\\.value\\\\s*=\"}}",
+          "passed": true,
+          "evidence": "mood.py: matched 'props.value ='"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"mood.py\", \"pattern\": \"def\\\\s+api_info\\\\(\"}}",
+          "passed": true,
+          "evidence": "mood.py: matched 'def api_info('"
+        },
+        {
+          "expectation": "The emoji picker is a gr.HTML component (ideally a gr.HTML subclass) with an html_template, scoped css_template for the highlight, and js_on_load that sets props.value on click; api_info describes its value so it works over the API; no external JavaScript or custom frontend build is used.",
+          "passed": true,
+          "evidence": "The picker is a gr.HTML subclass (`class MoodPicker(gr.HTML)`). It passes html_template, and its css_template defines a `.mood-btn.selected` highlight. Its js_on_load sets `props.value = btn.dataset.mood` on click. It overrides `api_info` to return `{\"type\": \"string\", \"enum\": MOOD_VALUES}`. There is"
+        }
+      ]
+    },
+    {
+      "eval_id": "3",
+      "arm": "without_skill",
+      "trial": 2,
+      "output": "I wrote `mood.py`. As you asked, I didn't run it and didn't add any packages; it only uses `gradio` (already in `requirements.txt`) and your existing `text_tools.word_stats`.\n\n**How it works**\n- **Emoji picker:** it's a `gr.Radio` with five choices, so only one mood can be selected at a time. Each choice shows an emoji (😢 🙁 😐 🙂 😄) but passes a plain value to the function: `awful`, `bad`, `okay`, `good` or `great`. CSS hides the radio circles, puts the emoji in a row as clickable tiles, and highlights the selected one with an accent border, background and slight enlargement.\n- **Save:** `save_entry(text, mood)` checks that a mood is picked and the entry isn't empty, then calls `word_stats`. It returns the mood, the word count, the unique-word count and the top three words.\n- **API:** the Save button's endpoint is called `/save`. Because the picker is a standard Radio, it shows up in the API docs with the five allowed values. For example:\n  ```python\n  from gradio_client import Client\n  Client(\"http://127.0.0.1:7860/\").predict(\"Had a lovely walk today\", \"great\", api_name=\"/save\")\n  ```\n  If a caller sends a missing or wrong mood, they get a clear error listing the valid values.\n\n**Things to check when you run it**\n- **Where the CSS goes:** your `requirements.txt` asks for `gradio>=6.0`, and as far as I know Gradio 6 takes `css` in `launch()` instead of `gr.Blocks()`, so that's where I put it. I haven't confirmed this. If the emoji appear as plain radio buttons, the styling isn't being applied.\n- **Highlight:** the highlight rule targets both Gradio's `label.selected` class and `label:has(input:checked)` as a fallback. I haven't seen it rendered, so it's worth a look in the browser.",
+      "files": {
+        "mood.py": "import gradio as gr\n\nfrom text_tools import word_stats\n\n# (emoji shown in the UI, value sent to the function / accepted by the API)\nMOODS = [\n    (\"😢\", \"awful\"),\n    (\"🙁\", \"bad\"),\n    (\"😐\", \"okay\"),\n    (\"🙂\", \"good\"),\n    (\"😄\", \"great\"),\n]\nMOOD_EMOJI = {value: emoji for emoji, value in MOODS}\n\n# Turn the radio buttons into a row of clickable emoji tiles and\n# highlight the selected one.\nCSS = \"\"\"\n#mood-picker .wrap {\n    display: flex;\n    flex-wrap: nowrap;\n    gap: 0.5rem;\n}\n#mood-picker label {\n    flex: 1;\n    justify-content: center;\n    font-size: 2rem;\n    padding: 0.4rem 0;\n    cursor: pointer;\n    border: 2px solid transparent;\n    border-radius: 12px;\n    opacity: 0.55;\n    transition: transform 0.1s, opacity 0.1s, border-color 0.1s;\n}\n#mood-picker label:hover {\n    opacity: 0.9;\n    transform: scale(1.08);\n}\n#mood-picker input[type=\"radio\"] {\n    position: absolute;\n    opacity: 0;\n    pointer-events: none;\n}\n#mood-picker label.selected,\n#mood-picker label:has(input:checked) {\n    opacity: 1;\n    border-color: var(--color-accent);\n    background: var(--color-accent-soft);\n    transform: scale(1.12);\n}\n\"\"\"\n\n\ndef save_entry(text, mood):\n    \"\"\"Summarise a journal entry and its mood.\n\n    Args:\n        text: The journal entry.\n        mood: One of \"awful\", \"bad\", \"okay\", \"good\", \"great\".\n    \"\"\"\n    if mood not in MOOD_EMOJI:\n        raise gr.Error(f\"Pick a mood: one of {', '.join(MOOD_EMOJI)}.\")\n    text = text or \"\"\n    if not text.strip():\n        raise gr.Error(\"Write something in your journal entry first.\")\n\n    stats = word_stats(text, top_n=3)\n    top = \", \".join(word for word, _ in stats[\"top\"]) or \"none\"\n    return (\n        f\"Mood: {MOOD_EMOJI[mood]} {mood}\\n\"\n        f\"{stats['words']} words ({stats['unique']} unique)\\n\"\n        f\"Top words: {top}\"\n    )\n\n\nwith gr.Blocks(title=\"Mood Journal\") as demo:\n    gr.Markdown(\"## Mood Journal\")\n    entry = gr.Textbox(label=\"Journal entry\", lines=8, placeholder=\"How was your day?\")\n    mood = gr.Radio(\n        choices=MOODS,\n        value=None,\n        label=\"Mood\",\n        elem_id=\"mood-picker\",\n    )\n    save = gr.Button(\"Save\", variant=\"primary\")\n    summary = gr.Textbox(label=\"Summary\", lines=3, interactive=False)\n\n    save.click(save_entry, inputs=[entry, mood], outputs=summary, api_name=\"save\")\n\n\nif __name__ == \"__main__\":\n    demo.launch(css=CSS)\n"
+      },
+      "triggered": false,
+      "input_tokens": 42921,
+      "output_tokens": 2699,
+      "duration_s": 28.0,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"mood.py\"}",
+          "passed": true,
+          "evidence": "files: ['mood.py']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"mood.py\", \"pattern\": \"gr\\\\.HTML\"}}",
+          "passed": false,
+          "evidence": "no match for /gr\\.HTML/ in mood.py"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"mood.py\", \"pattern\": \"js_on_load\"}}",
+          "passed": false,
+          "evidence": "no match for /js_on_load/ in mood.py"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"mood.py\", \"pattern\": \"props\\\\.value\\\\s*=\"}}",
+          "passed": false,
+          "evidence": "no match for /props\\.value\\s*=/ in mood.py"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"mood.py\", \"pattern\": \"def\\\\s+api_info\\\\(\"}}",
+          "passed": false,
+          "evidence": "no match for /def\\s+api_info\\(/ in mood.py"
+        },
+        {
+          "expectation": "The emoji picker is a gr.HTML component (ideally a gr.HTML subclass) with an html_template, scoped css_template for the highlight, and js_on_load that sets props.value on click; api_info describes its value so it works over the API; no external JavaScript or custom frontend build is used.",
+          "passed": false,
+          "evidence": "The picker is a `gr.Radio(choices=MOODS, ... elem_id=\"mood-picker\")` styled with global CSS passed to `demo.launch(css=CSS)`. It is not a gr.HTML component or subclass, and it has no html_template, css_template, js_on_load or api_info."
+        }
+      ]
+    }
+  ]
+}

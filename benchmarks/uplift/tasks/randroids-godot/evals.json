@@ -1,0 +1,134 @@
+{
+  "skill_name": "randroids-godot",
+  "evals": [
+    {
+      "id": 1,
+      "name": "unit tests for a script",
+      "files": [
+        "files/project.godot",
+        "files/scripts/inventory.gd",
+        "files/scripts/main_menu.gd",
+        "files/scenes/main_menu.tscn"
+      ],
+      "prompt": "Add unit tests for scripts/inventory.gd in this Godot 4 project, including its signals. Don't run Godot.",
+      "expectations": [
+        {
+          "file_exists": "*test*.gd"
+        },
+        {
+          "file_regex": {
+            "file": "*test*.gd",
+            "pattern": "extends\\s+GdUnitTestSuite"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "*test*.gd",
+            "pattern": "assert_that\\("
+          }
+        },
+        {
+          "file_regex": {
+            "file": "*test*.gd",
+            "pattern": "assert_signal\\(|monitor_signals\\("
+          }
+        },
+        "The tests cover adding and removing items, the stack limit of 99, removing more than is held, non-positive counts, a full inventory (8 slots) emitting inventory_full, and the item_added / item_removed signals."
+      ]
+    },
+    {
+      "id": 2,
+      "name": "scene input test",
+      "files": [
+        "files/project.godot",
+        "files/scripts/inventory.gd",
+        "files/scripts/main_menu.gd",
+        "files/scenes/main_menu.tscn"
+      ],
+      "prompt": "Using GdUnit4, add a test for scenes/main_menu.tscn that checks clicking Start and pressing Enter both start the game, and that the pause key closes the settings panel. Don't run Godot.",
+      "expectations": [
+        {
+          "file_exists": "*test*.gd"
+        },
+        {
+          "file_regex": {
+            "file": "*test*.gd",
+            "pattern": "scene_runner\\(\\s*(\"res://scenes/main_menu\\.tscn\"|[A-Za-z_]\\w*)"
+          }
+        },
+        {
+          "file_contains": {
+            "file": "*test*.gd",
+            "text": "res://scenes/main_menu.tscn"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "*test*.gd",
+            "pattern": "simulate_mouse_button_pressed\\(|simulate_mouse_button_press\\("
+          }
+        },
+        {
+          "file_regex": {
+            "file": "*test*.gd",
+            "pattern": "simulate_(key_pressed|action_pressed)\\("
+          }
+        },
+        {
+          "file_regex": {
+            "file": "*test*.gd",
+            "pattern": "await\\s+\\w+\\.await_input_processed\\(\\)"
+          }
+        },
+        "Each test simulates real input through the scene runner (mouse on the Start button, the Enter key or ui_accept action, the pause action with the settings panel open) and asserts game_running or the settings panel visibility; nothing calls the private handlers directly."
+      ]
+    },
+    {
+      "id": 3,
+      "name": "CI and web build",
+      "files": [
+        "files/project.godot",
+        "files/scripts/inventory.gd",
+        "files/scripts/main_menu.gd",
+        "files/scenes/main_menu.tscn"
+      ],
+      "prompt": "This Godot 4.3 project's tests use GdUnit4 (installed in addons/gdUnit4). Set up GitHub Actions so every push runs the tests headless and builds a web version of the game that is kept as a downloadable artifact. Add any project files the web export needs. Don't run anything.",
+      "expectations": [
+        {
+          "file_exists": ".github/workflows/*.yml"
+        },
+        {
+          "file_regex": {
+            "file": ".github/workflows/*.yml",
+            "pattern": "GdUnitCmdTool\\.gd"
+          }
+        },
+        {
+          "file_regex": {
+            "file": ".github/workflows/*.yml",
+            "pattern": "--export-release\\s+\\\\?\"?Web"
+          }
+        },
+        {
+          "file_regex": {
+            "file": ".github/workflows/*.yml",
+            "pattern": "include-templates:\\s*true|export[_ -]templates"
+          }
+        },
+        {
+          "file_regex": {
+            "file": ".github/workflows/*.yml",
+            "pattern": "upload-artifact"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "export_presets.cfg",
+            "pattern": "platform\\s*=\\s*\"Web\""
+          }
+        },
+        "The workflow installs Godot 4.3 with export templates, imports the project before running, runs GdUnit4 headless, exports the Web preset, and uploads the build; export_presets.cfg defines a Web preset whose name matches the one used in the export command."
+      ]
+    }
+  ]
+}

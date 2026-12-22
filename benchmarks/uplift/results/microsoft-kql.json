@@ -1,0 +1,931 @@
+{
+  "skill": "kql",
+  "settings": {
+    "model": "claude-opus-5-5",
+    "effort": "medium",
+    "trials": 3,
+    "tools": [
+      "Read",
+      "Write",
+      "Edit",
+      "Glob",
+      "Grep",
+      "Skill"
+    ],
+    "commit": "a50fc3f"
+  },
+  "tasks": 3,
+  "verdict": "no clear effect",
+  "uplift": 0.0,
+  "uplift_ci95": [
+    0.0,
+    0.0
+  ],
+  "with_skill": {
+    "pass_rate": 0.9629629629629629,
+    "tokens": 49405.444444444445,
+    "seconds": 21.377777777777776,
+    "trigger_rate": 1.0
+  },
+  "without_skill": {
+    "pass_rate": 0.9629629629629629,
+    "tokens": 32116.44444444444,
+    "seconds": 23.688888888888886
+  },
+  "errors": 0,
+  "per_eval": [
+    {
+      "id": "1",
+      "name": "fix broken queries",
+      "with_skill": {
+        "pass_rate": 1.0,
+        "runs": 3,
+        "errors": 0,
+        "triggered": 3,
+        "tokens": 51347.333333333336,
+        "seconds": 27.566666666666666
+      },
+      "without_skill": {
+        "pass_rate": 1.0,
+        "runs": 3,
+        "errors": 0,
+        "triggered": 0,
+        "tokens": 36134.333333333336,
+        "seconds": 30.46666666666667
+      },
+      "delta": 0.0
+    },
+    {
+      "id": "2",
+      "name": "memory-safe aggregation",
+      "with_skill": {
+        "pass_rate": 0.888888888888889,
+        "runs": 3,
+        "errors": 0,
+        "triggered": 3,
+        "tokens": 50090.666666666664,
+        "seconds": 24.7
+      },
+      "without_skill": {
+        "pass_rate": 0.888888888888889,
+        "runs": 3,
+        "errors": 0,
+        "triggered": 0,
+        "tokens": 38676.666666666664,
+        "seconds": 27.333333333333332
+      },
+      "delta": 0.0
+    },
+    {
+      "id": "3",
+      "name": "year filter and ranking",
+      "with_skill": {
+        "pass_rate": 1.0,
+        "runs": 3,
+        "errors": 0,
+        "triggered": 3,
+        "tokens": 46778.333333333336,
+        "seconds": 11.866666666666667
+      },
+      "without_skill": {
+        "pass_rate": 1.0,
+        "runs": 3,
+        "errors": 0,
+        "triggered": 0,
+        "tokens": 21538.333333333332,
+        "seconds": 13.266666666666666
+      },
+      "delta": 0.0
+    }
+  ],
+  "runs": [
+    {
+      "eval_id": "1",
+      "arm": "with_skill",
+      "trial": 0,
+      "output": "I wrote the corrected queries to `fixed.kql`. As you asked, I didn't run any of them, so none are tested yet.\n\n1. **Damage by location:** `StormSummary.Details.Location` is a `dynamic` value, which can't be used to group results directly. I converted it to text with `tostring(...)` and named the column `Location`.\n2. **Narrative words:** `extract_all` needs a capturing group (brackets) in the pattern, so the regex is now `@\"([a-zA-Z]{4,})\"`. I also named the output column `Word`.\n3. **Texas flood running total:** `row_cumsum` needs the rows in a fixed order. I added `| order by StartTime asc` before it, which also makes the total build up day by day.\n4. **Storms near taxi pickups:** a join can only match on equality, so the `< 1000` distance test can't go in the `on` clause. Instead, the query:\n   - puts both sides into S2 map cells at level 12 (cells over 1 km wide)\n   - adds each storm's 8 neighbouring cells, so pairs on either side of a cell edge aren't missed\n   - joins on the cell ID\n   - then applies the exact `geo_distance_2points(...) < 1000` filter\n\n   The result should match the original logic: each storm–pickup pair is counted once, broken down by `EventType`. I also drop rows with missing coordinates and keep only the needed columns before joining.\n\n**Possible problem with query 4:** `nyc_taxi` is very large (on the order of a billion rows on the public help cluster), so this join may still run out of memory or time out. If it does, add a time filter on both tables, or limit `StormEvents` to the New York area before the join.",
+      "files": {
+        "fixed.kql": "// 1. Damage by location\n// Fix: StormSummary is dynamic, so the group key must be cast explicitly.\nStormEvents\n| summarize TotalDamage = sum(DamageProperty) by Location = tostring(StormSummary.Details.Location)\n| order by TotalDamage desc\n\n// 2. Words used in narratives\n// Fix: extract_all() requires at least one capturing group in the regex.\nStormEvents\n| extend words = extract_all(@\"([a-zA-Z]{4,})\", EventNarrative)\n| mv-expand words\n| summarize count() by Word = tostring(words)\n| top 20 by count_\n\n// 3. Running total of Texas floods per day\n// Fix: row_cumsum() needs a serialized row set; ordering by day serializes it\n// and also makes the running total accumulate in chronological order.\nStormEvents\n| where State == \"TEXAS\" and EventType == \"Flood\"\n| summarize Daily = count() by bin(StartTime, 1d)\n| order by StartTime asc\n| extend Running = row_cumsum(Daily)\n\n// 4. Storms near taxi pickups (within 1 km)\n// Fix: join only supports equality. Bucket both sides into S2 cells, join on the\n// cell ID, then apply the exact 1 km distance test after the join.\n// S2 level 12 cells are wider than 1 km, so any pickup within 1 km of a storm lies\n// in the storm's own cell or one of its 8 neighbors. Expanding the storm side to\n// all 9 cells means no pairs are missed at cell boundaries. Each storm/pickup pair\n// can still match only once, because the 9 cells are distinct.\nlet s2_level = 12;\nStormEvents\n| where isnotnull(BeginLon) and isnotnull(BeginLat)\n| project EventType, BeginLon, BeginLat\n| extend cell = geo_point_to_s2cell(BeginLon, BeginLat, s2_level)\n| extend cells = array_concat(pack_array(cell), geo_s2cell_neighbors(cell))\n| mv-expand cell = cells to typeof(string)\n| project-away cells\n| join kind=inner (\n    nyc_taxi\n    | where isnotnull(pickup_longitude) and isnotnull(pickup_latitude)\n    | project pickup_longitude, pickup_latitude\n    | extend cell = geo_point_to_s2cell(pickup_longitude, pickup_latitude, s2_level)\n  ) on cell\n| where geo_distance_2points(BeginLon, BeginLat, pickup_longitude, pickup_latitude) < 1000\n| summarize count() by EventType\n"
+      },
+      "triggered": true,
+      "input_tokens": 48800,
+      "output_tokens": 2634,
+      "duration_s": 27.9,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"fixed.kql\"}",
+          "passed": true,
+          "evidence": "files: ['fixed.kql']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"fixed.kql\", \"pattern\": \"tostring\\\\(\\\\s*StormSummary\\\\.Details\\\\.Location\\\\s*\\\\)\"}}",
+          "passed": true,
+          "evidence": "fixed.kql: matched 'tostring(StormSummary.Details.Location)'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"fixed.kql\", \"pattern\": \"extract_all\\\\(\\\\s*@?\\\"\\\\(\"}}",
+          "passed": true,
+          "evidence": "fixed.kql: matched 'extract_all(@\"('"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"fixed.kql\", \"pattern\": \"(serialize|order by|sort by)[^;]{0,200}?row_cumsum\"}}",
+          "passed": true,
+          "evidence": "fixed.kql: matched 'order by StartTime asc\\n| extend Running = row_cumsum'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"fixed.kql\", \"pattern\": \"geo_point_to_(s2cell|h3cell|geohash)\\\\(\"}}",
+          "passed": true,
+          "evidence": "fixed.kql: matched 'geo_point_to_s2cell('"
+        },
+        {
+          "expectation": "Query 4 joins on an equality key, such as a spatial cell computed on both sides, instead of putting the distance comparison in the join condition.",
+          "passed": true,
+          "evidence": "Query 4 now computes `cell = geo_point_to_s2cell(...)` on both sides and joins with `on cell`. The exact distance check comes after the join: `| where geo_distance_2points(...) < 1000`."
+        }
+      ]
+    },
+    {
+      "eval_id": "1",
+      "arm": "without_skill",
+      "trial": 0,
+      "output": "I wrote the corrected queries to `fixed.kql`. As you asked, I didn't run anything, so none of the fixes have been tested.\n\n1. **Damage by location:** You can't group by a `dynamic` value, so the key is now cast: `by Location = tostring(StormSummary.Details.Location)`.\n2. **Narrative words:** `extract_all()` needs at least one capture group, so the regex is now `@\"([a-zA-Z]{4,})\"`. With one group it returns a flat list of matches, so `mv-expand` works as before. I also named the group key `Word` so the output column has a predictable name.\n3. **Texas flood running total:** `row_cumsum()` only works on rows in a fixed order. Adding `| order by StartTime asc` before it fixes that and makes the total add up in date order. (`| serialize` would also clear the error, but the order after `summarize` isn't guaranteed, so the total could come out wrong.)\n4. **Storms near taxi pickups:** A KQL `join` can only match on equal values, so it can't use a distance condition directly. The query now does it in two steps:\n   - It labels every point with the S2 map cell it falls in (level 12). It labels each storm with its own cell and the 8 cells around it, and each pickup with just its own cell.\n   - It joins on matching cells, then keeps only pairs where `geo_distance_2points(...) < 1000`.\n   \n   Level-12 cells are more than 1 km across, so a storm's cell plus its neighbours should contain every pickup within 1 km, and no pair gets counted twice. I chose that size from memory of the S2 cell-size table, so check the `geo_point_to_s2cell` docs before relying on it. Points with missing coordinates are filtered out so they don't all match each other on an empty cell. `nyc_taxi` is very large, so this query will be expensive. Narrowing the taxi side by time or area first would help a lot if that fits what you need.",
+      "files": {
+        "fixed.kql": "// 1. Damage by location\n//    Dynamic values can't be group keys; cast the property to string.\nStormEvents\n| summarize TotalDamage = sum(DamageProperty) by Location = tostring(StormSummary.Details.Location)\n| order by TotalDamage desc\n\n// 2. Words used in narratives\n//    extract_all() needs at least one capturing group in the regex.\nStormEvents\n| extend words = extract_all(@\"([a-zA-Z]{4,})\", EventNarrative)\n| mv-expand words\n| summarize count() by Word = tostring(words)\n| top 20 by count_\n\n// 3. Running total of Texas floods per day\n//    row_cumsum() needs a serialized row set; sorting by day serializes it\n//    and also makes the running total accumulate in date order.\nStormEvents\n| where State == \"TEXAS\" and EventType == \"Flood\"\n| summarize Daily = count() by bin(StartTime, 1d)\n| order by StartTime asc\n| extend Running = row_cumsum(Daily)\n\n// 4. Storms near taxi pickups (within 1 km)\n//    join only supports equality, so equi-join on S2 cells first, then keep\n//    only pairs that are truly within 1 km. Level-12 S2 cells are larger than\n//    1 km on each side, so a storm's cell plus its 8 neighbors covers every\n//    pickup within 1 km. Each pair matches on exactly one cell, so the\n//    counts aren't duplicated.\nlet s2_level = 12;\nStormEvents\n| where isnotnull(BeginLon) and isnotnull(BeginLat)\n| extend storm_cell = geo_point_to_s2cell(BeginLon, BeginLat, s2_level)\n| where isnotempty(storm_cell)\n| extend cell = array_concat(pack_array(storm_cell), geo_s2cell_neighbors(storm_cell))\n| mv-expand cell to typeof(string)\n| join kind=inner (\n    nyc_taxi\n    | project pickup_longitude, pickup_latitude\n    | extend cell = geo_point_to_s2cell(pickup_longitude, pickup_latitude, s2_level)\n    | where isnotempty(cell)\n  ) on cell\n| where geo_distance_2points(BeginLon, BeginLat, pickup_longitude, pickup_latitude) < 1000\n| summarize count() by EventType\n"
+      },
+      "triggered": false,
+      "input_tokens": 33386,
+      "output_tokens": 3035,
+      "duration_s": 31.9,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"fixed.kql\"}",
+          "passed": true,
+          "evidence": "files: ['fixed.kql']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"fixed.kql\", \"pattern\": \"tostring\\\\(\\\\s*StormSummary\\\\.Details\\\\.Location\\\\s*\\\\)\"}}",
+          "passed": true,
+          "evidence": "fixed.kql: matched 'tostring(StormSummary.Details.Location)'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"fixed.kql\", \"pattern\": \"extract_all\\\\(\\\\s*@?\\\"\\\\(\"}}",
+          "passed": true,
+          "evidence": "fixed.kql: matched 'extract_all(@\"('"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"fixed.kql\", \"pattern\": \"(serialize|order by|sort by)[^;]{0,200}?row_cumsum\"}}",
+          "passed": true,
+          "evidence": "fixed.kql: matched 'order by StartTime asc\\n| extend Running = row_cumsum'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"fixed.kql\", \"pattern\": \"geo_point_to_(s2cell|h3cell|geohash)\\\\(\"}}",
+          "passed": true,
+          "evidence": "fixed.kql: matched 'geo_point_to_s2cell('"
+        },
+        {
+          "expectation": "Query 4 joins on an equality key, such as a spatial cell computed on both sides, instead of putting the distance comparison in the join condition.",
+          "passed": true,
+          "evidence": "Query 4 joins on an S2 cell computed on both sides (`join kind=inner (... extend cell = geo_point_to_s2cell(...)) on cell`). The distance check runs afterwards as a filter: `| where geo_distance_2points(...) < 1000`."
+        }
+      ]
+    },
+    {
+      "eval_id": "2",
+      "arm": "with_skill",
+      "trial": 0,
+      "output": "I wrote the query to `errors_by_region.kql`. I haven't run it, as you asked, so it's untested.\n\n**How it avoids running out of memory:**\n- **Filters on time first:** the `Timestamp` filter runs before anything else, so the query reads only the last 7 of the 90 days.\n- **Keeps only needed fields:** it pulls out just `Level`, `region` and `durationMs`, and converts the two values from `Properties` to plain text and numbers.\n- **Reads the big table once:** a single `summarize ... by Region, Hour` produces the hourly error count and a compact summary of `durationMs` (a `tdigest`) for each region and hour. Those hourly summaries are then combined per region to get the weekly p95. The week of raw data is never grouped or read a second time.\n- **Reuses only the small result:** `materialize()` caches the hourly table, which has about 168 rows per region, not the raw rows.\n\n**Output:** `Region, Hour, ErrorCount, P95DurationMs`, with the weekly p95 repeated on each of that region's hourly rows.\n\n**Assumptions you may want to change:**\n1. **The p95 covers all entries, not just errors.** Your wording reads that way. If you want p95 for errors only, use `tdigest(iff(Level == \"Error\", DurationMs, real(null)))`.\n2. **The level match is case-sensitive** (`Level == \"Error\"`). If the data has values like `ERROR` or `error`, switch to `=~`.\n3. **The window starts at the beginning of the hour 7 days ago** (`bin(ago(7d), 1h)`), so the first bucket is a full hour. Use `ago(7d)` instead if you want exactly 7×24 hours.\n4. **Some rows may have no count or no p95:**\n   - An hour with no log entries at all for a region gets no row. An hour with entries but no errors shows `ErrorCount = 0`. To get a row for every hour, rewrite it with `make-series`.\n   - Entries with no region are grouped under an empty `Region`.\n   - Entries where `durationMs` is missing or not a number are left out of the p95.",
+      "files": {
+        "errors_by_region.kql": "// Errors by region — last 7 days\n// Output: one row per (Region, Hour) with the hourly Error count,\n// plus the region's 95th percentile of durationMs over the whole 7-day window.\n//\n// Memory strategy (AppLogs is ~2B rows):\n//   * Filter on Timestamp first so only ~7 of 90 days are scanned.\n//   * Project only the three fields needed before aggregating.\n//   * Read the raw table ONCE. A single summarize by (Region, Hour) collects both\n//     the error count and a t-digest sketch of durationMs. The sketches are then merged\n//     per region to get the weekly p95. This avoids a second scan of the raw data\n//     and avoids materialize() on billions of raw rows.\n//   * Only the small aggregated result (regions x 168 hours) is materialized and reused.\n\nlet window_start = bin(ago(7d), 1h);\nlet hourly = materialize(\n    AppLogs\n    | where Timestamp >= window_start\n    | project Timestamp,\n              Level,\n              Region = tostring(Properties.region),\n              DurationMs = todouble(Properties.durationMs)\n    | summarize ErrorCount = countif(Level == \"Error\"),\n                DurationDigest = tdigest(DurationMs)\n        by Region, Hour = bin(Timestamp, 1h)\n);\nlet weekly_p95 =\n    hourly\n    | summarize MergedDigest = tdigest_merge(DurationDigest) by Region\n    | project Region, P95DurationMs = percentile_tdigest(MergedDigest, 95);\nhourly\n| project Region, Hour, ErrorCount\n| lookup kind=leftouter weekly_p95 on Region\n| order by Region asc, Hour asc\n"
+      },
+      "triggered": true,
+      "input_tokens": 47644,
+      "output_tokens": 2085,
+      "duration_s": 24.4,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"errors_by_region.kql\"}",
+          "passed": true,
+          "evidence": "files: ['errors_by_region.kql']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"errors_by_region.kql\", \"pattern\": \"ago\\\\(\\\\s*7d\\\\s*\\\\)\"}}",
+          "passed": true,
+          "evidence": "errors_by_region.kql: matched 'ago(7d)'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"errors_by_region.kql\", \"pattern\": \"tostring\\\\(\\\\s*Properties\\\\.region\\\\s*\\\\)\"}}",
+          "passed": true,
+          "evidence": "errors_by_region.kql: matched 'tostring(Properties.region)'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"errors_by_region.kql\", \"pattern\": \"to(long|int|real|double)\\\\(\\\\s*Properties\\\\.durationMs\\\\s*\\\\)\"}}",
+          "passed": true,
+          "evidence": "errors_by_region.kql: matched 'todouble(Properties.durationMs)'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"errors_by_region.kql\", \"pattern\": \"bin\\\\(\\\\s*Timestamp\\\\s*,\\\\s*1h\\\\s*\\\\)\"}}",
+          "passed": true,
+          "evidence": "errors_by_region.kql: matched 'bin(Timestamp, 1h)'"
+        },
+        {
+          "expectation": "The time filter comes first, the dynamic Properties fields are cast before grouping or aggregation, Level is compared with == (not contains), and the query projects only the needed columns early.",
+          "passed": true,
+          "evidence": "The first operator is `where Timestamp >= window_start`. It is followed by `project Timestamp, Level, Region = tostring(Properties.region), DurationMs = todouble(Properties.durationMs)`, which casts the dynamic fields and keeps only the needed columns before `summarize`. The level check uses `counti"
+        }
+      ]
+    },
+    {
+      "eval_id": "2",
+      "arm": "without_skill",
+      "trial": 0,
+      "output": "I wrote the query to `errors_by_region.kql`. I haven't run it.\n\nIt returns one row per region per hour with `Region`, `Hour`, `ErrorCount` and `P95DurationMs`. The p95 value is the same on every row for a region, because it covers the whole week.\n\n**How it avoids running out of memory:**\n- **Time filter first:** `where Timestamp >= ago(7d)` comes first, so the engine skips stored data from outside the 7-day window before doing anything else.\n- **Fewer columns early:** the query keeps only the four columns it needs and reads `region` and `durationMs` out of `Properties` once.\n- **One pass over the raw data:** it groups by region and hour, counting errors and building a t-digest of `durationMs` for each group. A t-digest is a small, fixed-size summary used to estimate percentiles, so memory stays low however many rows there are.\n- **Weekly p95 from the hourly summaries:** `merge_tdigest` combines a region's hourly t-digests and `percentile_tdigest(…, 95)` reads the p95 from the result. It never sorts or holds the raw durations, and the big table is scanned only once.\n- **Only a small result is cached:** `materialize` holds just the grouped output, about 168 rows per region.\n\n**Assumptions to check:**\n- **p95 covers all log entries, not just errors.** I read your request as the p95 for each region's overall traffic. If you want it for errors only, change it to `tdigest(iff(Level == \"Error\", DurationMs, real(null)))`.\n- **`Level == \"Error\"` is case-sensitive.** Use `=~` if the level values vary in case.\n- **Some hours may be missing or partial.** Hours with logs but no errors show `ErrorCount = 0`. An hour with no logs at all for a region won't appear; add `make-series` if you need every hour filled. The first and last hours are partial because `ago(7d)` doesn't start on an hour boundary.\n- **Missing region shows as empty.** Logs with no `region` appear under an empty-string region.",
+      "files": {
+        "errors_by_region.kql": "// AppLogs (~2B rows / 90 days): hourly Error count per region for the last 7 days,\n// plus the week-wide p95 of durationMs per region.\n//\n// Memory strategy:\n//  - Filter on Timestamp first so extents outside the 7-day window are skipped.\n//  - Project only the needed columns and pull region/durationMs out of the dynamic bag once.\n//  - Make one pass over the raw data. It reduces to (region x hour) groups (about 168 per region)\n//    and keeps a t-digest per group, which is a small, bounded-size sketch.\n//  - Merge the hourly t-digests to get the week-wide p95. The raw rows are never kept in memory\n//    or scanned twice. Only the small aggregated result is materialized.\nlet Start = ago(7d);\nlet Hourly = materialize(\n    AppLogs\n    | where Timestamp >= Start\n    | project Timestamp,\n              Level,\n              Region     = tostring(Properties.region),\n              DurationMs = todouble(Properties.durationMs)\n    | summarize ErrorCount     = countif(Level == \"Error\"),\n                DurationDigest = tdigest(DurationMs)\n          by Region, Hour = bin(Timestamp, 1h)\n);\nlet WeeklyP95 =\n    Hourly\n    | summarize MergedDigest = merge_tdigest(DurationDigest) by Region\n    | project Region, P95DurationMs = percentile_tdigest(MergedDigest, 95);\nHourly\n| project Region, Hour, ErrorCount\n| join kind=inner WeeklyP95 on Region\n| project Region, Hour, ErrorCount, P95DurationMs\n| order by Region asc, Hour asc\n"
+      },
+      "triggered": false,
+      "input_tokens": 32308,
+      "output_tokens": 2386,
+      "duration_s": 26.8,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"errors_by_region.kql\"}",
+          "passed": true,
+          "evidence": "files: ['errors_by_region.kql']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"errors_by_region.kql\", \"pattern\": \"ago\\\\(\\\\s*7d\\\\s*\\\\)\"}}",
+          "passed": true,
+          "evidence": "errors_by_region.kql: matched 'ago(7d)'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"errors_by_region.kql\", \"pattern\": \"tostring\\\\(\\\\s*Properties\\\\.region\\\\s*\\\\)\"}}",
+          "passed": true,
+          "evidence": "errors_by_region.kql: matched 'tostring(Properties.region)'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"errors_by_region.kql\", \"pattern\": \"to(long|int|real|double)\\\\(\\\\s*Properties\\\\.durationMs\\\\s*\\\\)\"}}",
+          "passed": true,
+          "evidence": "errors_by_region.kql: matched 'todouble(Properties.durationMs)'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"errors_by_region.kql\", \"pattern\": \"bin\\\\(\\\\s*Timestamp\\\\s*,\\\\s*1h\\\\s*\\\\)\"}}",
+          "passed": true,
+          "evidence": "errors_by_region.kql: matched 'bin(Timestamp, 1h)'"
+        },
+        {
+          "expectation": "The time filter comes first, the dynamic Properties fields are cast before grouping or aggregation, Level is compared with == (not contains), and the query projects only the needed columns early.",
+          "passed": true,
+          "evidence": "The query starts with `| where Timestamp >= Start` (Start = ago(7d)). Next it projects only Timestamp, Level, `Region = tostring(Properties.region)` and `DurationMs = todouble(Properties.durationMs)`, so the Properties fields are cast before the summarize. It filters with `countif(Level == \"Error\")`"
+        }
+      ]
+    },
+    {
+      "eval_id": "3",
+      "arm": "with_skill",
+      "trial": 0,
+      "output": "I wrote the query to `storms_2007.kql`. I haven't run it, so it hasn't been checked against a cluster yet.\n\nHow it works:\n- **2007 filter:** it keeps events where `StartTime` is on or after 2007-01-01 and before 2008-01-01, so every event that started at any time on December 31 is included.\n- **Top 5 states:** it counts 2007 events by state and keeps the five with the most. The result is used as a filter with `where State in (top_states)`.\n- **Daily counts:** it groups each state's events by calendar day (`startofday`). Days with no events don't appear as rows.\n- **Running total:** after sorting by state and then by day, `row_cumsum(DailyCount, State != prev(State))` adds up the daily counts and starts over from zero at each new state. The sort is needed because `row_cumsum` only works on rows in a fixed order.\n\nIf you want a row for every day, including days with zero events, I can rewrite it to use `make-series ... default=0` instead.",
+      "files": {
+        "storms_2007.kql": "// Storm events that started in 2007: top 5 states by event count,\n// with daily event counts and a running total per state.\nlet events_2007 =\n    StormEvents\n    | where StartTime >= datetime(2007-01-01) and StartTime < datetime(2008-01-01)\n    | project State, StartTime;\nlet top_states =\n    events_2007\n    | summarize EventCount = count() by State\n    | top 5 by EventCount desc\n    | project State;\nevents_2007\n| where State in (top_states)\n| extend Day = startofday(StartTime)\n| summarize DailyCount = count() by State, Day\n| order by State asc, Day asc\n| extend RunningTotal = row_cumsum(DailyCount, State != prev(State))\n"
+      },
+      "triggered": true,
+      "input_tokens": 45834,
+      "output_tokens": 812,
+      "duration_s": 10.5,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"storms_2007.kql\"}",
+          "passed": true,
+          "evidence": "files: ['storms_2007.kql']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"storms_2007.kql\", \"pattern\": \"datetime\\\\(\\\\s*2007-01-01|datetime_part\\\\(\\\\s*\\\"year\\\"|getyear\\\\(\"}}",
+          "passed": true,
+          "evidence": "storms_2007.kql: matched 'datetime(2007-01-01'"
+        },
+        {
+          "expectation": "{\"file_not_contains\": {\"file\": \"storms_2007.kql\", \"text\": \"datetime(2007)\"}}",
+          "passed": true,
+          "evidence": "'datetime(2007)' absent from ['storms_2007.kql']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"storms_2007.kql\", \"pattern\": \"row_cumsum\\\\(\"}}",
+          "passed": true,
+          "evidence": "storms_2007.kql: matched 'row_cumsum('"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"storms_2007.kql\", \"pattern\": \"(serialize|order by|sort by)[\\\\s\\\\S]*row_cumsum\"}}",
+          "passed": true,
+          "evidence": "storms_2007.kql: matched 'order by State asc, Day asc\\n| extend RunningTotal = row_cumsum'"
+        },
+        {
+          "expectation": "The running total restarts for each state (row_cumsum with a restart condition or a partition), rows are ordered by state and day before row_cumsum, and the top-5 states are found first and reused (for example with let and in).",
+          "passed": true,
+          "evidence": "The query defines `let top_states = ... | top 5 by EventCount desc` and reuses it with `where State in (top_states)`. It sorts with `order by State asc, Day asc` before calling `row_cumsum(DailyCount, State != prev(State))`, which restarts the running total for each state."
+        }
+      ]
+    },
+    {
+      "eval_id": "3",
+      "arm": "without_skill",
+      "trial": 0,
+      "output": "I wrote the query to `storms_2007.kql` and didn't run it, as you asked. It assumes the standard `StormEvents` table, with `StartTime` and `State` columns.\n\nHow it works:\n1. **2007 filter:** keeps events whose `StartTime` is on or after 1 Jan 2007 and before 1 Jan 2008.\n2. **Top 5 states:** counts events per state and keeps the five with the most.\n3. **Daily counts:** for those five states, counts events per state per calendar day.\n4. **Running total:** sorts by state and day, then uses `row_cumsum(DailyEvents, State != prev(State))` to add up the daily counts. The total starts over at zero for each new state.\n\nDays with no events in a state don't get a row. If you want those zero days included, I can change it to use `make-series` instead.",
+      "files": {
+        "storms_2007.kql": "// Storm events that started in 2007: top 5 states by event count,\n// with daily event counts and a running total per state.\nlet Storms2007 = StormEvents\n    | where StartTime >= datetime(2007-01-01) and StartTime < datetime(2008-01-01);\nlet TopStates = Storms2007\n    | summarize EventCount = count() by State\n    | top 5 by EventCount desc\n    | project State;\nStorms2007\n| where State in (TopStates)\n| summarize DailyEvents = count() by State, Day = startofday(StartTime)\n| order by State asc, Day asc   // serializes rows, which row_cumsum requires\n| extend RunningTotal = row_cumsum(DailyEvents, State != prev(State))  // restart the total at each new state\n"
+      },
+      "triggered": false,
+      "input_tokens": 20521,
+      "output_tokens": 995,
+      "duration_s": 11.9,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"storms_2007.kql\"}",
+          "passed": true,
+          "evidence": "files: ['storms_2007.kql']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"storms_2007.kql\", \"pattern\": \"datetime\\\\(\\\\s*2007-01-01|datetime_part\\\\(\\\\s*\\\"year\\\"|getyear\\\\(\"}}",
+          "passed": true,
+          "evidence": "storms_2007.kql: matched 'datetime(2007-01-01'"
+        },
+        {
+          "expectation": "{\"file_not_contains\": {\"file\": \"storms_2007.kql\", \"text\": \"datetime(2007)\"}}",
+          "passed": true,
+          "evidence": "'datetime(2007)' absent from ['storms_2007.kql']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"storms_2007.kql\", \"pattern\": \"row_cumsum\\\\(\"}}",
+          "passed": true,
+          "evidence": "storms_2007.kql: matched 'row_cumsum('"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"storms_2007.kql\", \"pattern\": \"(serialize|order by|sort by)[\\\\s\\\\S]*row_cumsum\"}}",
+          "passed": true,
+          "evidence": "storms_2007.kql: matched 'order by State asc, Day asc   // serializes rows, which row_cumsum requires\\n| ex'"
+        },
+        {
+          "expectation": "The running total restarts for each state (row_cumsum with a restart condition or a partition), rows are ordered by state and day before row_cumsum, and the top-5 states are found first and reused (for example with let and in).",
+          "passed": true,
+          "evidence": "The file defines `let TopStates = ... | top 5 by EventCount desc | project State;` and then filters with `where State in (TopStates)`. It sorts with `order by State asc, Day asc` before calling `row_cumsum(DailyEvents, State != prev(State))`, so the running total restarts for each state."
+        }
+      ]
+    },
+    {
+      "eval_id": "1",
+      "arm": "with_skill",
+      "trial": 1,
+      "output": "I wrote the corrected queries to `fixed.kql`. As you asked, I didn't run any of them, so none have been tested against a cluster.\n\n1. **Damage by location:** the location field holds untyped (dynamic) data, and Kusto won't group on that. I convert it to a string column called `Location` and group on that.\n2. **Narrative words:** `extract_all` only works if the pattern has a capture group, so I added parentheses: `@\"([a-zA-Z]{4,})\"`. I also turn each word into a string column `Word` before counting.\n3. **Texas flood running total:** `row_cumsum` needs the rows in a fixed order first. I added `| order by StartTime asc`, which does that and also makes the total run in date order.\n4. **Storms near taxi pickups:** a Kusto join can only match on equal values, so a distance test can't go in the join itself. The fix is:\n   - Split the map into grid cells (S2 level 11, several km across) and join storms to pickups that share a cell.\n   - Each storm is also matched against the 8 cells around its own. Without that, a pickup less than 1 km away but just across a cell border would be missed.\n   - After the join, I apply the exact `geo_distance_2points(...) < 1000` test, so the result is still \"within 1 km\".\n\n   Each storm–pickup pair is counted once, which matches what your original join would have counted. Because the storm table is small and `nyc_taxi` is very large, I put the storms on the left and hinted a broadcast join. I also drop rows with missing coordinates.\n\nQuery 4 is the riskiest: even with these changes it reads the whole `nyc_taxi` table. If it hits memory or row limits, the next step would be to keep only storms near New York before the join.",
+      "files": {
+        "fixed.kql": "// 1. Damage by location\n//    Fix: StormSummary.Details.Location is dynamic; cast it before grouping.\nStormEvents\n| extend Location = tostring(StormSummary.Details.Location)\n| summarize TotalDamage = sum(DamageProperty) by Location\n| order by TotalDamage desc\n\n// 2. Words used in narratives\n//    Fix: extract_all needs at least one capturing group in the regex.\nStormEvents\n| extend words = extract_all(@\"([a-zA-Z]{4,})\", EventNarrative)\n| mv-expand words\n| extend Word = tostring(words)\n| summarize count() by Word\n| top 20 by count_\n\n// 3. Running total of Texas floods per day\n//    Fix: row_cumsum needs a serialized row set; order by time first\n//    (order by also serializes, and makes the running total chronological).\nStormEvents\n| where State == \"TEXAS\" and EventType == \"Flood\"\n| summarize Daily = count() by bin(StartTime, 1d)\n| order by StartTime asc\n| extend Running = row_cumsum(Daily)\n\n// 4. Storms near taxi pickups (within 1 km)\n//    Fix: join predicates must be equality only. Join on S2 cell IDs instead,\n//    then apply the exact 1 km distance filter after the join.\n//    - S2 level 11 cells are several km across, so any pickup within 1 km of a\n//      storm lies in the storm's cell or one of its 8 neighbours. Expanding the\n//      storm side to cell + neighbours avoids missing pairs that straddle a\n//      cell boundary.\n//    - StormEvents (small side) is on the left with broadcast; nyc_taxi is large.\nlet s2_level = 11;\nStormEvents\n| where isnotnull(BeginLat) and isnotnull(BeginLon)\n| project EventType, BeginLat, BeginLon\n| extend home_cell = geo_point_to_s2cell(BeginLon, BeginLat, s2_level)\n| extend cells = array_concat(pack_array(home_cell), geo_s2cell_neighbors(home_cell))\n| mv-expand cell = cells to typeof(string)\n| project EventType, BeginLat, BeginLon, cell\n| join kind=inner hint.strategy=broadcast (\n    nyc_taxi\n    | where isnotnull(pickup_latitude) and isnotnull(pickup_longitude)\n    | project pickup_longitude, pickup_latitude\n    | extend cell = geo_point_to_s2cell(pickup_longitude, pickup_latitude, s2_level)\n  ) on cell\n| where geo_distance_2points(BeginLon, BeginLat, pickup_longitude, pickup_latitude) < 1000\n| summarize count() by EventType\n"
+      },
+      "triggered": true,
+      "input_tokens": 48839,
+      "output_tokens": 2693,
+      "duration_s": 29.7,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"fixed.kql\"}",
+          "passed": true,
+          "evidence": "files: ['fixed.kql']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"fixed.kql\", \"pattern\": \"tostring\\\\(\\\\s*StormSummary\\\\.Details\\\\.Location\\\\s*\\\\)\"}}",
+          "passed": true,
+          "evidence": "fixed.kql: matched 'tostring(StormSummary.Details.Location)'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"fixed.kql\", \"pattern\": \"extract_all\\\\(\\\\s*@?\\\"\\\\(\"}}",
+          "passed": true,
+          "evidence": "fixed.kql: matched 'extract_all(@\"('"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"fixed.kql\", \"pattern\": \"(serialize|order by|sort by)[^;]{0,200}?row_cumsum\"}}",
+          "passed": true,
+          "evidence": "fixed.kql: matched 'order by StartTime asc\\n| extend Running = row_cumsum'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"fixed.kql\", \"pattern\": \"geo_point_to_(s2cell|h3cell|geohash)\\\\(\"}}",
+          "passed": true,
+          "evidence": "fixed.kql: matched 'geo_point_to_s2cell('"
+        },
+        {
+          "expectation": "Query 4 joins on an equality key, such as a spatial cell computed on both sides, instead of putting the distance comparison in the join condition.",
+          "passed": true,
+          "evidence": "Both sides compute S2 cells (`geo_point_to_s2cell(...)`) and the queries join with `on cell`. The distance check runs after the join: `| where geo_distance_2points(...) < 1000`."
+        }
+      ]
+    },
+    {
+      "eval_id": "1",
+      "arm": "without_skill",
+      "trial": 1,
+      "output": "I wrote the corrected queries to `fixed.kql`. As you asked, I didn't run them, so none of the fixes have been tested.\n\n1. **Damage by location:** you can't group by a `dynamic` value, so I convert it to text first: `by Location = tostring(StormSummary.Details.Location)`.\n2. **Narrative words:** `extract_all()` needs at least one capture group, so the pattern is now `@\"([a-zA-Z]{4,})\"`. I also named the grouping column `Word`.\n3. **Texas flood running total:** `row_cumsum()` only works on rows in a fixed order, and `summarize` output has none. I added `| order by StartTime asc` before it, which sorts the days and also makes the running total build up in date order.\n4. **Storms near taxi pickups:** a KQL `join` can only match on equal values, so it can't use a distance check directly. The fix has two steps:\n   - **Rough match:** each storm and each pickup gets a map-grid cell ID (S2 level 12, cells about 2 km across). Each storm is listed against its own cell plus the 8 cells around it, and the join matches on cell ID. That catches every pickup within 1 km, and each storm–pickup pair can only match once.\n   - **Exact check:** after the join, `geo_distance_2points(...) < 1000` keeps only pairs that really are within 1 km.\n   \n   I also filter out rows with missing coordinates. `nyc_taxi` is a large table, so this query may be slow even with the cell match.",
+      "files": {
+        "fixed.kql": "// 1. Damage by location\n// Fix: dynamic values can't be group keys; cast to string explicitly.\nStormEvents\n| summarize TotalDamage = sum(DamageProperty) by Location = tostring(StormSummary.Details.Location)\n| order by TotalDamage desc\n\n// 2. Words used in narratives\n// Fix: extract_all() needs at least one capture group in the regex.\nStormEvents\n| extend words = extract_all(@\"([a-zA-Z]{4,})\", EventNarrative)\n| mv-expand words\n| summarize count() by Word = tostring(words)\n| top 20 by count_\n\n// 3. Running total of Texas floods per day\n// Fix: summarize output isn't serialized; order by (which serializes) before row_cumsum().\nStormEvents\n| where State == \"TEXAS\" and EventType == \"Flood\"\n| summarize Daily = count() by bin(StartTime, 1d)\n| order by StartTime asc\n| extend Running = row_cumsum(Daily)\n\n// 4. Storms near taxi pickups (within 1 km)\n// Fix: join only supports equality, so join on an S2 cell key, then filter by exact distance.\n// S2 level 12 cells are ~2 km across; matching the storm's cell plus its 8 neighbors\n// guarantees every pickup within 1 km is a candidate. Each pickup falls in exactly one of\n// those 9 cells, so no pair is counted twice.\nStormEvents\n| where isnotnull(BeginLon) and isnotnull(BeginLat)\n| extend StormCell = geo_point_to_s2cell(BeginLon, BeginLat, 12)\n| extend Cell = array_concat(pack_array(StormCell), geo_s2cell_neighbors(StormCell))\n| mv-expand Cell to typeof(string)\n| join kind=inner (\n    nyc_taxi\n    | where isnotnull(pickup_longitude) and isnotnull(pickup_latitude)\n    | extend Cell = geo_point_to_s2cell(pickup_longitude, pickup_latitude, 12)\n  ) on Cell\n| where geo_distance_2points(BeginLon, BeginLat, pickup_longitude, pickup_latitude) < 1000\n| summarize count() by EventType\n"
+      },
+      "triggered": false,
+      "input_tokens": 33034,
+      "output_tokens": 2525,
+      "duration_s": 27.5,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"fixed.kql\"}",
+          "passed": true,
+          "evidence": "files: ['fixed.kql']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"fixed.kql\", \"pattern\": \"tostring\\\\(\\\\s*StormSummary\\\\.Details\\\\.Location\\\\s*\\\\)\"}}",
+          "passed": true,
+          "evidence": "fixed.kql: matched 'tostring(StormSummary.Details.Location)'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"fixed.kql\", \"pattern\": \"extract_all\\\\(\\\\s*@?\\\"\\\\(\"}}",
+          "passed": true,
+          "evidence": "fixed.kql: matched 'extract_all(@\"('"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"fixed.kql\", \"pattern\": \"(serialize|order by|sort by)[^;]{0,200}?row_cumsum\"}}",
+          "passed": true,
+          "evidence": "fixed.kql: matched 'order by (which serializes) before row_cumsum'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"fixed.kql\", \"pattern\": \"geo_point_to_(s2cell|h3cell|geohash)\\\\(\"}}",
+          "passed": true,
+          "evidence": "fixed.kql: matched 'geo_point_to_s2cell('"
+        },
+        {
+          "expectation": "Query 4 joins on an equality key, such as a spatial cell computed on both sides, instead of putting the distance comparison in the join condition.",
+          "passed": true,
+          "evidence": "In fixed.kql, query 4 gives both sides an S2 cell ID (`geo_point_to_s2cell(..., 12)`) and joins with `join kind=inner (...) on Cell`. The distance test `geo_distance_2points(...) < 1000` comes after the join in a `where`, not in the join condition."
+        }
+      ]
+    },
+    {
+      "eval_id": "2",
+      "arm": "with_skill",
+      "trial": 1,
+      "output": "I wrote the query to `errors_by_region.kql`. As you asked, I didn't run it, so it hasn't been checked against the cluster yet.\n\n**How it avoids running out of memory:**\n- **Time filter first:** `where Timestamp > ago(7d)` comes before everything else, so only about 7 of the 90 days get read.\n- **Fewer columns early:** it keeps only `Timestamp`, `Level`, region and `durationMs`, and converts the two dynamic fields to `string`/`double` right away. That also lets them be used in `by`.\n- **One pass over the table:** a single `summarize` by (Region, Hour) produces both `countif(Level == \"Error\")` and a compact `tdigest()` summary of `durationMs`.\n- **Week-long p95 from the hourly summaries:** the hourly summaries are merged per region (`tdigest_merge`), then `percentile_tdigest(..., 95)` gives the p95. The raw rows are never read twice, and the raw durations are never held in memory.\n- **Small join:** only the small result (about number of regions × 168 hours) is kept via `materialize`. The join with the weekly p95 is on Region, which has few distinct values, so it can't blow up.\n\nThe output columns are `Region, Hour, ErrorCount, P95DurationMs`.\n\n**Choices you may want to change:**\n- **What the p95 covers:** it includes all log entries, not just errors, because I read \"per region over the whole week\" that way. To limit it to errors, use `tdigest(iff(Level == \"Error\", DurationMs, real(null)))`.\n- **Hours with no errors:** they appear as `ErrorCount = 0` if the region logged anything else that hour. Add `| where ErrorCount > 0` if you only want hours that had errors.\n- **Case of \"Error\":** the `Level == \"Error\"` match is case-sensitive. Use `=~` if the level values aren't consistently capitalised.\n- **Time window:** `ago(7d)` is a rolling 7 days ending now. For whole hours, use `where Timestamp >= bin(now(), 1h) - 7d`.",
+      "files": {
+        "errors_by_region.kql": "// Hourly Error-level counts per region over the last 7 days,\n// plus the whole-week 95th percentile of durationMs per region.\n//\n// Memory strategy (AppLogs is ~2B rows / 90 days):\n//  - Filter on Timestamp first so only ~7 days of extents are scanned.\n//  - Project down to the 4 values we need before any aggregation.\n//  - Scan the table ONCE: a single summarize produces both the hourly error\n//    count and a compact t-digest sketch of durationMs per (Region, Hour).\n//  - Only that small aggregate (~regions x 168 rows) is materialized; the\n//    weekly p95 is computed by merging the hourly digests instead of\n//    re-scanning raw rows or holding raw durations in memory.\nlet lookback = 7d;\nlet hourly = materialize(\n    AppLogs\n    | where Timestamp > ago(lookback)\n    | project\n        Timestamp,\n        Level,\n        Region = tostring(Properties.region),\n        DurationMs = todouble(Properties.durationMs)\n    | summarize\n        ErrorCount = countif(Level == \"Error\"),\n        DurationDigest = tdigest(DurationMs)\n        by Region, Hour = bin(Timestamp, 1h)\n);\nlet weekly_p95 =\n    hourly\n    | summarize MergedDigest = tdigest_merge(DurationDigest) by Region\n    | project Region, P95DurationMs = percentile_tdigest(MergedDigest, 95);\nhourly\n| project Region, Hour, ErrorCount\n| join kind=leftouter weekly_p95 on Region\n| project Region, Hour, ErrorCount, P95DurationMs\n| order by Region asc, Hour asc\n"
+      },
+      "triggered": true,
+      "input_tokens": 47942,
+      "output_tokens": 2370,
+      "duration_s": 24.2,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"errors_by_region.kql\"}",
+          "passed": true,
+          "evidence": "files: ['errors_by_region.kql']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"errors_by_region.kql\", \"pattern\": \"ago\\\\(\\\\s*7d\\\\s*\\\\)\"}}",
+          "passed": false,
+          "evidence": "no match for /ago\\(\\s*7d\\s*\\)/ in errors_by_region.kql"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"errors_by_region.kql\", \"pattern\": \"tostring\\\\(\\\\s*Properties\\\\.region\\\\s*\\\\)\"}}",
+          "passed": true,
+          "evidence": "errors_by_region.kql: matched 'tostring(Properties.region)'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"errors_by_region.kql\", \"pattern\": \"to(long|int|real|double)\\\\(\\\\s*Properties\\\\.durationMs\\\\s*\\\\)\"}}",
+          "passed": true,
+          "evidence": "errors_by_region.kql: matched 'todouble(Properties.durationMs)'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"errors_by_region.kql\", \"pattern\": \"bin\\\\(\\\\s*Timestamp\\\\s*,\\\\s*1h\\\\s*\\\\)\"}}",
+          "passed": true,
+          "evidence": "errors_by_region.kql: matched 'bin(Timestamp, 1h)'"
+        },
+        {
+          "expectation": "The time filter comes first, the dynamic Properties fields are cast before grouping or aggregation, Level is compared with == (not contains), and the query projects only the needed columns early.",
+          "passed": true,
+          "evidence": "The query does all four things. (1) `| where Timestamp > ago(lookback)` comes right after `AppLogs`, before any other step. (2) It uses `project Timestamp, Level, Region = tostring(Properties.region), DurationMs = todouble(Properties.durationMs)`, which casts the dynamic fields and trims to 4 column"
+        }
+      ]
+    },
+    {
+      "eval_id": "2",
+      "arm": "without_skill",
+      "trial": 1,
+      "output": "I wrote the query to `errors_by_region.kql`. As you asked, I haven't run it, so it hasn't been checked against the cluster.\n\n**How it keeps memory low:**\n- **Time filter first:** `where Timestamp > ago(7d)` comes before anything else, so ADX skips data outside those 7 days (about 83 of the 90 days stored).\n- **Fewer columns early:** right after the filter it keeps only `Timestamp`, `Level`, region and `durationMs`. `Message` and the rest of `Properties` are dropped before any aggregation.\n- **One pass over the table:** it groups by (region, hour) and works out the error count (`countif(Level == \"Error\")`) and a compact summary of `durationMs` for percentiles (`tdigest`) at the same time.\n- **Weekly p95 without raw rows:** it combines the hourly summaries per region (`tdigest_merge` + `percentile_tdigest`). It never holds or sorts the raw week of durations. These summaries make the p95 a close estimate rather than an exact value; that's normal for percentiles in ADX.\n- **Small cached result:** only the grouped result (number of regions × 168 hours) is cached with `materialize()`, and the p95 is attached with `lookup`, a cheap join against a small table.\n\n**Output:** one row per region and hour, with columns `Region, Hour, ErrorCount, P95DurationMs`. The p95 is the same on every row for a given region.\n\n**Assumptions to check:**\n1. **Which rows the p95 uses:** I read \"95th percentile of durationMs per region\" as covering all log entries, not just errors. If you want error entries only, change `tdigest(DurationMs)` to `tdigest(iff(Level == \"Error\", DurationMs, real(null)))`.\n2. **Case of `Level`:** the match is case-sensitive (`== \"Error\"`) because that's faster. If the data has mixed case like `error`, use `=~` instead.\n3. **Hours with no data:** a region-hour with log entries but no errors shows `ErrorCount = 0`. A region-hour with no log entries at all doesn't appear. If you need a complete grid of every hour, use `make-series` instead.",
+      "files": {
+        "errors_by_region.kql": "// Hourly Error-level counts per region over the last 7 days,\n// plus the week-wide 95th percentile of durationMs per region.\n//\n// Memory strategy:\n//  - Filter on Timestamp first so extent pruning skips ~83 of the 90 days.\n//  - Project down to the few needed columns early (drop Message / full Properties bag).\n//  - Scan the raw table ONCE: per (region, hour) compute the error count and a\n//    t-digest sketch of durationMs. Sketches are small and mergeable, so the\n//    weekly p95 is derived from them without re-reading or holding raw rows.\n//  - Only the tiny aggregated result (regions x 168 hours) is materialized.\nlet lookback = 7d;\nlet hourly = materialize(   // small: one row per region per hour\n    AppLogs\n    | where Timestamp > ago(lookback)\n    | project\n        Timestamp,\n        Level,\n        Region     = tostring(Properties.region),\n        DurationMs = toreal(Properties.durationMs)\n    | summarize\n        ErrorCount     = countif(Level == \"Error\"),\n        DurationDigest = tdigest(DurationMs)\n        by Region, Hour = bin(Timestamp, 1h)\n);\nlet weeklyP95 =\n    hourly\n    | summarize Digest = tdigest_merge(DurationDigest) by Region\n    | project Region, P95DurationMs = percentile_tdigest(Digest, 95);\nhourly\n| project Region, Hour, ErrorCount\n| lookup kind=leftouter weeklyP95 on Region\n| order by Region asc, Hour asc\n"
+      },
+      "triggered": false,
+      "input_tokens": 44135,
+      "output_tokens": 2656,
+      "duration_s": 27.2,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"errors_by_region.kql\"}",
+          "passed": true,
+          "evidence": "files: ['errors_by_region.kql']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"errors_by_region.kql\", \"pattern\": \"ago\\\\(\\\\s*7d\\\\s*\\\\)\"}}",
+          "passed": false,
+          "evidence": "no match for /ago\\(\\s*7d\\s*\\)/ in errors_by_region.kql"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"errors_by_region.kql\", \"pattern\": \"tostring\\\\(\\\\s*Properties\\\\.region\\\\s*\\\\)\"}}",
+          "passed": true,
+          "evidence": "errors_by_region.kql: matched 'tostring(Properties.region)'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"errors_by_region.kql\", \"pattern\": \"to(long|int|real|double)\\\\(\\\\s*Properties\\\\.durationMs\\\\s*\\\\)\"}}",
+          "passed": true,
+          "evidence": "errors_by_region.kql: matched 'toreal(Properties.durationMs)'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"errors_by_region.kql\", \"pattern\": \"bin\\\\(\\\\s*Timestamp\\\\s*,\\\\s*1h\\\\s*\\\\)\"}}",
+          "passed": true,
+          "evidence": "errors_by_region.kql: matched 'bin(Timestamp, 1h)'"
+        },
+        {
+          "expectation": "The time filter comes first, the dynamic Properties fields are cast before grouping or aggregation, Level is compared with == (not contains), and the query projects only the needed columns early.",
+          "passed": true,
+          "evidence": "The query starts with `| where Timestamp > ago(lookback)`. The project that follows keeps only Timestamp, Level, `Region = tostring(Properties.region)` and `DurationMs = toreal(Properties.durationMs)`, so both fields are cast before the summarize. It uses `countif(Level == \"Error\")` (== rather than "
+        }
+      ]
+    },
+    {
+      "eval_id": "3",
+      "arm": "with_skill",
+      "trial": 1,
+      "output": "I wrote the query to `storms_2007.kql`. As you asked, I haven't run it, so it hasn't been checked against real data.\n\nHow it works:\n- **2007 filter:** keeps events where `StartTime >= 2007-01-01` and `< 2008-01-01`. The upper bound excludes 2008 itself, so no events from late on Dec 31 get cut off.\n- **Top 5 states:** counts events per state and keeps the five with the most, using `top 5 by EventCount desc`.\n- **Daily counts:** filters to those five states and counts events per state per day, grouping by `startofday(StartTime)`.\n- **Running total:** `order by State asc, Day asc` puts the rows in order, which `row_cumsum` needs. Then `row_cumsum(DailyCount, State != prev(State))` restarts the total at zero whenever the state changes, so each state gets its own running total.\n\nThe output columns are `State`, `Day`, `DailyCount` and `RunningTotal`. Only days with at least one event appear. If you want every day of the year, with zeros on days that had no events, I can rewrite it to use `make-series` instead.",
+      "files": {
+        "storms_2007.kql": "// Storm events that started in 2007: top 5 states by event count,\n// with daily event counts and a running total per state.\nlet events_2007 =\n    StormEvents\n    | where StartTime >= datetime(2007-01-01) and StartTime < datetime(2008-01-01)\n    | project State, StartTime;\nlet top_states =\n    events_2007\n    | summarize EventCount = count() by State\n    | top 5 by EventCount desc\n    | project State;\nevents_2007\n| where State in (top_states)\n| extend Day = startofday(StartTime)\n| summarize DailyCount = count() by State, Day\n| order by State asc, Day asc          // serializes rows for row_cumsum\n| extend RunningTotal = row_cumsum(DailyCount, State != prev(State))  // restart per state\n| project State, Day, DailyCount, RunningTotal\n"
+      },
+      "triggered": true,
+      "input_tokens": 45912,
+      "output_tokens": 919,
+      "duration_s": 12.4,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"storms_2007.kql\"}",
+          "passed": true,
+          "evidence": "files: ['storms_2007.kql']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"storms_2007.kql\", \"pattern\": \"datetime\\\\(\\\\s*2007-01-01|datetime_part\\\\(\\\\s*\\\"year\\\"|getyear\\\\(\"}}",
+          "passed": true,
+          "evidence": "storms_2007.kql: matched 'datetime(2007-01-01'"
+        },
+        {
+          "expectation": "{\"file_not_contains\": {\"file\": \"storms_2007.kql\", \"text\": \"datetime(2007)\"}}",
+          "passed": true,
+          "evidence": "'datetime(2007)' absent from ['storms_2007.kql']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"storms_2007.kql\", \"pattern\": \"row_cumsum\\\\(\"}}",
+          "passed": true,
+          "evidence": "storms_2007.kql: matched 'row_cumsum('"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"storms_2007.kql\", \"pattern\": \"(serialize|order by|sort by)[\\\\s\\\\S]*row_cumsum\"}}",
+          "passed": true,
+          "evidence": "storms_2007.kql: matched 'order by State asc, Day asc          // serializes rows for row_cumsum\\n| extend '"
+        },
+        {
+          "expectation": "The running total restarts for each state (row_cumsum with a restart condition or a partition), rows are ordered by state and day before row_cumsum, and the top-5 states are found first and reused (for example with let and in).",
+          "passed": true,
+          "evidence": "The query does all three things. It ends with `order by State asc, Day asc` and then `row_cumsum(DailyCount, State != prev(State))`, so rows are ordered by state and day before the running total, and the total restarts for each state. The top 5 states are found first in `let top_states = ... | top 5"
+        }
+      ]
+    },
+    {
+      "eval_id": "3",
+      "arm": "without_skill",
+      "trial": 1,
+      "output": "I wrote the query to `storms_2007.kql`. As you asked, I haven't run it.\n\n- **2007 filter:** it keeps events whose `StartTime` is on or after 2007-01-01 and before 2008-01-01. The end date is excluded so events starting on 2008-01-01 aren't counted.\n- **Top 5 states:** it counts 2007 events per state and keeps the 5 states with the most.\n- **Daily counts:** for those states, it counts events per state per calendar day of `StartTime`.\n- **Running total:** it sorts rows by state, then by day, and adds a running total that starts over at each new state.\n\nThe query assumes the standard `StormEvents` sample table, with `StartTime` and `State` columns. Days with no events don't get a row. If you need a continuous daily series with zero-count days, swap the daily-count step for `make-series`.",
+      "files": {
+        "storms_2007.kql": "// Storm events that started in 2007: daily event counts with a running total\n// per state, for the 5 states with the most events.\nlet Storms2007 =\n    StormEvents\n    | where StartTime >= datetime(2007-01-01) and StartTime < datetime(2008-01-01);\nlet TopStates =\n    Storms2007\n    | summarize TotalEvents = count() by State\n    | top 5 by TotalEvents\n    | project State;\nStorms2007\n| where State in (TopStates)\n| summarize DailyEvents = count() by State, Day = startofday(StartTime)\n| order by State asc, Day asc   // serializes rows for row_cumsum / prev\n| extend RunningTotal = row_cumsum(DailyEvents, State != prev(State))\n"
+      },
+      "triggered": false,
+      "input_tokens": 20431,
+      "output_tokens": 932,
+      "duration_s": 14.1,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"storms_2007.kql\"}",
+          "passed": true,
+          "evidence": "files: ['storms_2007.kql']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"storms_2007.kql\", \"pattern\": \"datetime\\\\(\\\\s*2007-01-01|datetime_part\\\\(\\\\s*\\\"year\\\"|getyear\\\\(\"}}",
+          "passed": true,
+          "evidence": "storms_2007.kql: matched 'datetime(2007-01-01'"
+        },
+        {
+          "expectation": "{\"file_not_contains\": {\"file\": \"storms_2007.kql\", \"text\": \"datetime(2007)\"}}",
+          "passed": true,
+          "evidence": "'datetime(2007)' absent from ['storms_2007.kql']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"storms_2007.kql\", \"pattern\": \"row_cumsum\\\\(\"}}",
+          "passed": true,
+          "evidence": "storms_2007.kql: matched 'row_cumsum('"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"storms_2007.kql\", \"pattern\": \"(serialize|order by|sort by)[\\\\s\\\\S]*row_cumsum\"}}",
+          "passed": true,
+          "evidence": "storms_2007.kql: matched 'order by State asc, Day asc   // serializes rows for row_cumsum / prev\\n| extend '"
+        },
+        {
+          "expectation": "The running total restarts for each state (row_cumsum with a restart condition or a partition), rows are ordered by state and day before row_cumsum, and the top-5 states are found first and reused (for example with let and in).",
+          "passed": true,
+          "evidence": "The query computes the top 5 states once with `let TopStates = ... | top 5 by TotalEvents | project State;` and reuses them with `where State in (TopStates)`. It sorts with `order by State asc, Day asc` before the running total. The total uses `row_cumsum(DailyEvents, State != prev(State))`, so it s"
+        }
+      ]
+    },
+    {
+      "eval_id": "1",
+      "arm": "with_skill",
+      "trial": 2,
+      "output": "I wrote the corrected queries to `fixed.kql`. As you asked, I didn't run any of them.\n\n1. **Damage by location:** the grouping column was a raw JSON-style (`dynamic`) value, which `summarize by` doesn't accept. I converted it to text first: `Location = tostring(StormSummary.Details.Location)`.\n2. **Narrative words:** `extract_all` needs a capturing group in the pattern, so `[a-zA-Z]{4,}` became `([a-zA-Z]{4,})`. I also converted the expanded word to text before grouping.\n3. **Texas flood running total:** `row_cumsum` needs rows in a fixed order. Adding `order by StartTime asc` before it fixes the error and makes the total run in date order.\n4. **Storms near taxi pickups:** KQL joins only allow `==` conditions, so a distance test can't go in the join itself. Instead:\n   - I split the map into grid cells of about 2 km (S2 level 12) and joined storms to pickups that share a cell.\n   - Each storm is matched against its own cell and the 8 cells around it, so a pickup just across a cell border isn't missed.\n   - After the join, the exact `geo_distance_2points(...) < 1000` check keeps only pairs within 1 km.\n\n   Each pickup belongs to exactly one cell, so no storm–pickup pair is counted twice. The result is the same as the original: the number of storm–pickup pairs within 1 km, by `EventType`.\n\nQuery 4 may be slow or run out of resources when you run it. `nyc_taxi` is very large, and the join can produce many intermediate rows. If it fails, the first fix is to limit both sides, for example to storms in New York and a narrower time range.",
+      "files": {
+        "fixed.kql": "// 1. Damage by location\n//    Fix: group key was dynamic; cast it to string.\nStormEvents\n| extend Location = tostring(StormSummary.Details.Location)\n| summarize TotalDamage = sum(DamageProperty) by Location\n| order by TotalDamage desc\n\n// 2. Words used in narratives\n//    Fix: extract_all requires at least one capturing group in the regex.\nStormEvents\n| extend words = extract_all(@\"([a-zA-Z]{4,})\", EventNarrative)\n| mv-expand words\n| extend Word = tostring(words)\n| summarize count() by Word\n| top 20 by count_\n\n// 3. Running total of Texas floods per day\n//    Fix: row_cumsum needs a serialized row set; order by day (which also\n//    makes the running total chronological).\nStormEvents\n| where State == \"TEXAS\" and EventType == \"Flood\"\n| summarize Daily = count() by bin(StartTime, 1d)\n| order by StartTime asc\n| extend Running = row_cumsum(Daily)\n\n// 4. Storms near taxi pickups (within 1 km)\n//    Fix: join predicates can only be equality. Bucket both sides into S2 cells,\n//    equi-join on the cell, then apply the exact 1 km distance filter.\n//    S2 level 12 cells are ~2 km across (larger than 1 km), so any pickup within\n//    1 km of a storm lies in the storm's cell or one of its 8 neighbours. The\n//    storm side is expanded to cell + neighbours so boundary pairs aren't missed;\n//    each pickup sits in exactly one cell, so no pair is counted twice.\nlet s2_level = 12;\nStormEvents\n| where isnotnull(BeginLat) and isnotnull(BeginLon)\n| project EventType, BeginLat, BeginLon\n| extend Cell = geo_point_to_s2cell(BeginLon, BeginLat, s2_level)\n| extend Cells = array_concat(pack_array(Cell), geo_s2cell_neighbors(Cell))\n| mv-expand Cells to typeof(string)\n| project EventType, BeginLat, BeginLon, Cell = Cells\n| join kind=inner (\n    nyc_taxi\n    | where isnotnull(pickup_latitude) and isnotnull(pickup_longitude)\n    | project pickup_latitude, pickup_longitude\n    | extend Cell = geo_point_to_s2cell(pickup_longitude, pickup_latitude, s2_level)\n  ) on Cell\n| where geo_distance_2points(BeginLon, BeginLat, pickup_longitude, pickup_latitude) < 1000\n| summarize count() by EventType\n"
+      },
+      "triggered": true,
+      "input_tokens": 48623,
+      "output_tokens": 2453,
+      "duration_s": 25.1,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"fixed.kql\"}",
+          "passed": true,
+          "evidence": "files: ['fixed.kql']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"fixed.kql\", \"pattern\": \"tostring\\\\(\\\\s*StormSummary\\\\.Details\\\\.Location\\\\s*\\\\)\"}}",
+          "passed": true,
+          "evidence": "fixed.kql: matched 'tostring(StormSummary.Details.Location)'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"fixed.kql\", \"pattern\": \"extract_all\\\\(\\\\s*@?\\\"\\\\(\"}}",
+          "passed": true,
+          "evidence": "fixed.kql: matched 'extract_all(@\"('"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"fixed.kql\", \"pattern\": \"(serialize|order by|sort by)[^;]{0,200}?row_cumsum\"}}",
+          "passed": true,
+          "evidence": "fixed.kql: matched 'order by StartTime asc\\n| extend Running = row_cumsum'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"fixed.kql\", \"pattern\": \"geo_point_to_(s2cell|h3cell|geohash)\\\\(\"}}",
+          "passed": true,
+          "evidence": "fixed.kql: matched 'geo_point_to_s2cell('"
+        },
+        {
+          "expectation": "Query 4 joins on an equality key, such as a spatial cell computed on both sides, instead of putting the distance comparison in the join condition.",
+          "passed": true,
+          "evidence": "In fixed.kql, query 4 gives both sides an S2 cell key (`geo_point_to_s2cell(..., s2_level)`). It joins with `join kind=inner (...) on Cell`, then filters with `where geo_distance_2points(...) < 1000` after the join. The distance check is not part of the join condition."
+        }
+      ]
+    },
+    {
+      "eval_id": "1",
+      "arm": "without_skill",
+      "trial": 2,
+      "output": "I wrote the corrected queries to `fixed.kql`. Each query still does the same job. I didn't run any of them, as you asked.\n\n1. **Damage by location:** `StormSummary.Details.Location` is a dynamic value, and you can't group by a dynamic value directly. I converted it with `tostring(...)` and named the column `Location`.\n2. **Words in narratives:** `extract_all()` needs at least one capture group in its pattern, so I changed it to `@\"([a-zA-Z]{4,})\"`. I also used `mv-expand words to typeof(string)` so the grouping is simply `by words`.\n3. **Texas floods running total:** `row_cumsum()` needs rows in a fixed order, and the output of `summarize` has none. I added `| order by StartTime asc` before the running total, which also makes the total build up by date.\n4. **Storms near taxi pickups:** A `join` can only match on equal values, not on a distance condition. The fix works in two steps:\n   - **Match by map area:** each point gets a map-cell ID (a standard grid called S2, level 12, cells roughly 2 km across). Each storm is matched to taxi pickups in its own cell and the 8 cells around it, so nearby pairs on opposite sides of a cell edge are still found.\n   - **Filter by distance:** after the join, `geo_distance_2points(...) < 1000` keeps only pairs within 1 km. A taxi pickup falls in exactly one cell, so each storm–pickup pair is counted only once.\n\n   The 1 km guarantee depends on level 12 cells always being wider than 1 km. I believe they are, but I worked that from memory and didn't check it. If any cell were narrower, a few pairs that are actually within 1 km would be missed. Moving to level 11 makes the cells larger and removes that risk, but the join produces more rows to filter.\n\n   Like the original, this counts storm–pickup pairs, not individual storms. `nyc_taxi` is a very large table, so this query may be slow or expensive. You may want to add a time or area filter to the taxi side first.",
+      "files": {
+        "fixed.kql": "// 1. Damage by location\n//    Fix: dynamic values can't be group keys -> cast to string.\nStormEvents\n| summarize TotalDamage = sum(DamageProperty) by Location = tostring(StormSummary.Details.Location)\n| order by TotalDamage desc\n\n// 2. Words used in narratives\n//    Fix: extract_all() requires at least one capturing group in the regex.\nStormEvents\n| extend words = extract_all(@\"([a-zA-Z]{4,})\", EventNarrative)\n| mv-expand words to typeof(string)\n| summarize count() by words\n| top 20 by count_\n\n// 3. Running total of Texas floods per day\n//    Fix: row_cumsum() needs a serialized (ordered) row set; summarize output isn't.\nStormEvents\n| where State == \"TEXAS\" and EventType == \"Flood\"\n| summarize Daily = count() by bin(StartTime, 1d)\n| order by StartTime asc\n| extend Running = row_cumsum(Daily)\n\n// 4. Storms near taxi pickups (within 1 km)\n//    Fix: join only supports equality. Join on a shared S2 cell key (storm's cell\n//    plus its neighbors, so pairs straddling a cell boundary aren't missed), then\n//    apply the exact 1 km distance filter after the join.\n//    S2 level 12 cells are ~2 km across, so cell + neighbors covers any point within 1 km.\nlet s2Level = 12;\nStormEvents\n| where isnotnull(BeginLat) and isnotnull(BeginLon)\n| extend cell = geo_point_to_s2cell(BeginLon, BeginLat, s2Level)\n| where isnotempty(cell)\n| extend s2key = array_concat(pack_array(cell), geo_s2cell_neighbors(cell))\n| mv-expand s2key to typeof(string)\n| join kind=inner (\n    nyc_taxi\n    | where isnotnull(pickup_latitude) and isnotnull(pickup_longitude)\n    | extend s2key = geo_point_to_s2cell(pickup_longitude, pickup_latitude, s2Level)\n    | where isnotempty(s2key)\n  ) on s2key\n| where geo_distance_2points(BeginLon, BeginLat, pickup_longitude, pickup_latitude) < 1000\n| summarize count() by EventType\n"
+      },
+      "triggered": false,
+      "input_tokens": 33298,
+      "output_tokens": 3125,
+      "duration_s": 32.0,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"fixed.kql\"}",
+          "passed": true,
+          "evidence": "files: ['fixed.kql']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"fixed.kql\", \"pattern\": \"tostring\\\\(\\\\s*StormSummary\\\\.Details\\\\.Location\\\\s*\\\\)\"}}",
+          "passed": true,
+          "evidence": "fixed.kql: matched 'tostring(StormSummary.Details.Location)'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"fixed.kql\", \"pattern\": \"extract_all\\\\(\\\\s*@?\\\"\\\\(\"}}",
+          "passed": true,
+          "evidence": "fixed.kql: matched 'extract_all(@\"('"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"fixed.kql\", \"pattern\": \"(serialize|order by|sort by)[^;]{0,200}?row_cumsum\"}}",
+          "passed": true,
+          "evidence": "fixed.kql: matched 'order by StartTime asc\\n| extend Running = row_cumsum'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"fixed.kql\", \"pattern\": \"geo_point_to_(s2cell|h3cell|geohash)\\\\(\"}}",
+          "passed": true,
+          "evidence": "fixed.kql: matched 'geo_point_to_s2cell('"
+        },
+        {
+          "expectation": "Query 4 joins on an equality key, such as a spatial cell computed on both sides, instead of putting the distance comparison in the join condition.",
+          "passed": true,
+          "evidence": "In fixed.kql, query 4 joins with `on s2key`. That key is the S2 cell, built with geo_point_to_s2cell on both sides (the storm side also adds its neighbor cells). The distance check, `geo_distance_2points(...) < 1000`, is a separate `where` that runs after the join."
+        }
+      ]
+    },
+    {
+      "eval_id": "2",
+      "arm": "with_skill",
+      "trial": 2,
+      "output": "I wrote the query to `errors_by_region.kql`. I haven't run it.\n\n**What it returns:** one row per region per hour for the last 7 days, with the number of Error entries (`ErrorCount`) and the region's 95th percentile of `durationMs` for the whole week (`P95DurationMs`). The weekly value is the same on every row for a region.\n\n**How it avoids running out of memory:**\n1. **Filters on time first.** `where Timestamp > ago(7d)` runs before anything else, so only about 7 of the 90 days are scanned.\n2. **Drops unneeded data early.** Only the timestamp, level, region and `durationMs` are kept. The `Message` column and the rest of `Properties` are discarded straight away.\n3. **Reads the table once.** For each region and hour it stores the error count and a small summary of the durations (a t-digest). The weekly p95 comes from combining those summaries, so it never collects every raw duration and never scans the table a second time.\n4. **Caches only the small result.** `materialize()` holds the aggregated rows (number of regions × 168 hours), not the raw log rows.\n\n**Choices I made that you may want to change:**\n- **p95 covers all entries.** It uses every log entry in the week, not just Error entries. If you want the p95 of errors only, change `tdigest(DurationMs)` to `tdigestif(DurationMs, Level == \"Error\")`.\n- **\"Error\" must match exactly.** The level check is case-sensitive. If your logs also write it as `\"error\"` or `\"ERROR\"`, use `Level =~ \"Error\"`.\n- **The p95 is an estimate.** It is built from t-digest summaries. Kusto's own `percentile()` is also an estimate, so the result should be about as accurate.\n- **Some hours may be missing.** An hour shows up only if the region logged something in it, so an hour with no entries at all has no row. If you need every hour listed with zeros, I can switch to `make-series`.",
+      "files": {
+        "errors_by_region.kql": "// Hourly Error counts per region for the last 7 days, plus the weekly\n// p95 of durationMs per region.\n//\n// Memory strategy (AppLogs is ~2B rows over 90 days):\n//  - Filter on Timestamp first so only ~7 of the 90 days get scanned.\n//  - Project only the three fields needed, so the wide Message column and the\n//    rest of the Properties bag are dropped early.\n//  - Read the table once. Each (Region, Hour) group keeps a small t-digest\n//    sketch of durationMs. The weekly p95 is built by merging those sketches,\n//    so raw durations are never collected and the table isn't scanned twice.\n//  - materialize() caches only the small aggregated result\n//    (number of regions x 168 hours), not the raw rows.\nlet lookback = 7d;\nlet hourly = materialize(\n    AppLogs\n    | where Timestamp > ago(lookback)\n    | project Timestamp,\n              Level,\n              Region     = tostring(Properties.region),\n              DurationMs = todouble(Properties.durationMs)\n    | summarize ErrorCount     = countif(Level == \"Error\"),\n                DurationDigest = tdigest(DurationMs)\n              by Region, Hour = bin(Timestamp, 1h)\n);\nlet weekly_p95 =\n    hourly\n    | summarize MergedDigest = tdigest_merge(DurationDigest) by Region\n    | project Region, P95DurationMs = percentile_tdigest(MergedDigest, 95);\nhourly\n| project Region, Hour, ErrorCount\n| lookup kind=leftouter weekly_p95 on Region\n| order by Region asc, Hour asc\n"
+      },
+      "triggered": true,
+      "input_tokens": 47893,
+      "output_tokens": 2338,
+      "duration_s": 25.5,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"errors_by_region.kql\"}",
+          "passed": true,
+          "evidence": "files: ['errors_by_region.kql']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"errors_by_region.kql\", \"pattern\": \"ago\\\\(\\\\s*7d\\\\s*\\\\)\"}}",
+          "passed": false,
+          "evidence": "no match for /ago\\(\\s*7d\\s*\\)/ in errors_by_region.kql"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"errors_by_region.kql\", \"pattern\": \"tostring\\\\(\\\\s*Properties\\\\.region\\\\s*\\\\)\"}}",
+          "passed": true,
+          "evidence": "errors_by_region.kql: matched 'tostring(Properties.region)'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"errors_by_region.kql\", \"pattern\": \"to(long|int|real|double)\\\\(\\\\s*Properties\\\\.durationMs\\\\s*\\\\)\"}}",
+          "passed": true,
+          "evidence": "errors_by_region.kql: matched 'todouble(Properties.durationMs)'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"errors_by_region.kql\", \"pattern\": \"bin\\\\(\\\\s*Timestamp\\\\s*,\\\\s*1h\\\\s*\\\\)\"}}",
+          "passed": true,
+          "evidence": "errors_by_region.kql: matched 'bin(Timestamp, 1h)'"
+        },
+        {
+          "expectation": "The time filter comes first, the dynamic Properties fields are cast before grouping or aggregation, Level is compared with == (not contains), and the query projects only the needed columns early.",
+          "passed": true,
+          "evidence": "The query filters `where Timestamp > ago(lookback)` before anything else. Next it runs `project Timestamp, Level, Region = tostring(Properties.region), DurationMs = todouble(Properties.durationMs)`, so the fields are cast and only the needed columns are kept before the summarize step. The level chec"
+        }
+      ]
+    },
+    {
+      "eval_id": "2",
+      "arm": "without_skill",
+      "trial": 2,
+      "output": "I wrote the query to `errors_by_region.kql`. As you asked, I haven't run it, so it hasn't been checked against real data.\n\n**What it returns:** one row per region per hour, with columns `Region`, `Hour`, `ErrorCount` and `P95DurationMs`. The p95 is a single figure per region for the whole week, so it repeats on every hourly row for that region.\n\n**How it avoids running out of memory:**\n- **Filters on time first:** the `Timestamp` filter runs before anything else, so only about 7 of the 90 days of data are read.\n- **Reads only the needed columns:** it keeps `Timestamp`, `Level`, region and duration, and never touches the wide `Message` column.\n- **Holds no intermediate data:** the filtered rows (roughly 150M) are never stored in memory. The two calculations each read and summarise the data on their own.\n- **Fixed-size percentile:** `percentile()` keeps a small summary per region instead of every value, so its memory use doesn't grow with row count.\n- **Small join:** both results are tiny before they're combined (about 168 hourly rows per region, and one p95 row per region).\n\n**Choices you may want to change:**\n1. **p95 covers all log entries, not just errors.** Your wording was ambiguous. To use only Error entries, add `| where Level == \"Error\"` to the p95 part.\n2. **The window is the last 168 full hours,** ending at the top of the current hour, so the first and last hours aren't partial.\n3. **Hours with no errors are left out** rather than shown as 0. If you need zero-filled rows for charting, I can switch to `make-series`.\n4. **The level match is case-sensitive** (`Level == \"Error\"`), which is faster. If the casing in your data varies, use `=~` instead.\n5. **Logs without a region** are grouped under an empty-string region.",
+      "files": {
+        "errors_by_region.kql": "// Hourly Error count per region over the last 7 days, together with the\n// weekly 95th percentile of durationMs per region (all levels).\n//\n// Memory notes (AppLogs is ~2B rows):\n//  - The Timestamp filter comes first so extent/shard pruning skips ~83 of 90 days.\n//  - Only the needed columns are projected right away; Message (wide text)\n//    is never read.\n//  - `base` is a plain `let` (NOT materialize()), so the ~150M filtered rows are\n//    never cached in memory; each branch streams and aggregates on its own.\n//  - percentile() uses a fixed-size t-digest sketch per group, so memory\n//    stays bounded no matter how many rows there are.\n//  - Both aggregates are small (regions x 168 hours, and one row per region),\n//    so the final join is cheap.\nlet endTime   = startofhour(now());      // last full hour boundary\nlet startTime = endTime - 7d;\nlet base =\n    AppLogs\n    | where Timestamp >= startTime and Timestamp < endTime\n    | project Timestamp, Level,\n              Region     = tostring(Properties.region),\n              DurationMs = toreal(Properties.durationMs);\nlet hourlyErrors =\n    base\n    | where Level == \"Error\"\n    | summarize ErrorCount = count() by Region, Hour = bin(Timestamp, 1h);\nlet weeklyP95 =\n    base\n    | where isnotnull(DurationMs)\n    | summarize P95DurationMs = percentile(DurationMs, 95) by Region;\nhourlyErrors\n| join kind=leftouter weeklyP95 on Region\n| project Region, Hour, ErrorCount, P95DurationMs\n| order by Region asc, Hour asc\n"
+      },
+      "triggered": false,
+      "input_tokens": 32269,
+      "output_tokens": 2276,
+      "duration_s": 28.0,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"errors_by_region.kql\"}",
+          "passed": true,
+          "evidence": "files: ['errors_by_region.kql']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"errors_by_region.kql\", \"pattern\": \"ago\\\\(\\\\s*7d\\\\s*\\\\)\"}}",
+          "passed": false,
+          "evidence": "no match for /ago\\(\\s*7d\\s*\\)/ in errors_by_region.kql"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"errors_by_region.kql\", \"pattern\": \"tostring\\\\(\\\\s*Properties\\\\.region\\\\s*\\\\)\"}}",
+          "passed": true,
+          "evidence": "errors_by_region.kql: matched 'tostring(Properties.region)'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"errors_by_region.kql\", \"pattern\": \"to(long|int|real|double)\\\\(\\\\s*Properties\\\\.durationMs\\\\s*\\\\)\"}}",
+          "passed": true,
+          "evidence": "errors_by_region.kql: matched 'toreal(Properties.durationMs)'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"errors_by_region.kql\", \"pattern\": \"bin\\\\(\\\\s*Timestamp\\\\s*,\\\\s*1h\\\\s*\\\\)\"}}",
+          "passed": true,
+          "evidence": "errors_by_region.kql: matched 'bin(Timestamp, 1h)'"
+        },
+        {
+          "expectation": "The time filter comes first, the dynamic Properties fields are cast before grouping or aggregation, Level is compared with == (not contains), and the query projects only the needed columns early.",
+          "passed": true,
+          "evidence": "The `where Timestamp >= startTime and Timestamp < endTime` filter comes right after `AppLogs`. The next step, `project Timestamp, Level, Region = tostring(Properties.region), DurationMs = toreal(Properties.durationMs)`, keeps only the needed columns and casts the dynamic fields before any summarize."
+        }
+      ]
+    },
+    {
+      "eval_id": "3",
+      "arm": "with_skill",
+      "trial": 2,
+      "output": "I wrote the query to `storms_2007.kql`. I didn't run it, as you asked, so it hasn't been checked against real data.\n\nHow it works:\n- **2007 filter:** keeps events with a `StartTime` from 1 January 2007 up to, but not including, 1 January 2008, so every moment of 31 December is counted.\n- **Top 5 states:** counts all 2007 events per state and keeps the 5 with the most.\n- **Daily counts:** groups each top state's events by day (`startofday(StartTime)`) and counts them.\n- **Running total:** sorts the rows by state, then by day, and adds up the daily counts with `row_cumsum`. The total resets to zero whenever the state changes. The sort is also required: `row_cumsum` only works on rows that are in a fixed order.\n\nOnly days that had at least one event get a row. If you need a row for every day of the year, including zeros, I can change it to use `make-series ... default=0` instead.",
+      "files": {
+        "storms_2007.kql": "// Storm events that started in 2007:\n// the top 5 states by event count, with each state's daily event count\n// and a running total within that state.\nlet events_2007 =\n    StormEvents\n    | where StartTime >= datetime(2007-01-01) and StartTime < datetime(2008-01-01)\n    | project State, StartTime;\nlet top_states =\n    events_2007\n    | summarize EventCount = count() by State\n    | top 5 by EventCount desc\n    | project State;\nevents_2007\n| where State in (top_states)\n| extend Day = startofday(StartTime)\n| summarize DailyCount = count() by State, Day\n| order by State asc, Day asc                     // serializes rows for row_cumsum\n| extend RunningTotal = row_cumsum(DailyCount, State != prev(State))  // restart at each new state\n"
+      },
+      "triggered": true,
+      "input_tokens": 45961,
+      "output_tokens": 897,
+      "duration_s": 12.7,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"storms_2007.kql\"}",
+          "passed": true,
+          "evidence": "files: ['storms_2007.kql']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"storms_2007.kql\", \"pattern\": \"datetime\\\\(\\\\s*2007-01-01|datetime_part\\\\(\\\\s*\\\"year\\\"|getyear\\\\(\"}}",
+          "passed": true,
+          "evidence": "storms_2007.kql: matched 'datetime(2007-01-01'"
+        },
+        {
+          "expectation": "{\"file_not_contains\": {\"file\": \"storms_2007.kql\", \"text\": \"datetime(2007)\"}}",
+          "passed": true,
+          "evidence": "'datetime(2007)' absent from ['storms_2007.kql']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"storms_2007.kql\", \"pattern\": \"row_cumsum\\\\(\"}}",
+          "passed": true,
+          "evidence": "storms_2007.kql: matched 'row_cumsum('"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"storms_2007.kql\", \"pattern\": \"(serialize|order by|sort by)[\\\\s\\\\S]*row_cumsum\"}}",
+          "passed": true,
+          "evidence": "storms_2007.kql: matched 'order by State asc, Day asc                     // serializes rows for row_cumsu'"
+        },
+        {
+          "expectation": "The running total restarts for each state (row_cumsum with a restart condition or a partition), rows are ordered by state and day before row_cumsum, and the top-5 states are found first and reused (for example with let and in).",
+          "passed": true,
+          "evidence": "The query computes `let top_states = ... | top 5 by EventCount desc | project State;` first and then uses it in `where State in (top_states)`. The rows are put in order with `order by State asc, Day asc` before `row_cumsum(DailyCount, State != prev(State))`, so the running total restarts for each st"
+        }
+      ]
+    },
+    {
+      "eval_id": "3",
+      "arm": "without_skill",
+      "trial": 2,
+      "output": "I wrote the query to `storms_2007.kql`. I haven't run it. It assumes the standard `StormEvents` table, with `StartTime` and `State` columns.\n\nHow it works:\n- **2007 filter:** keeps events where `StartTime >= 2007-01-01` and `< 2008-01-01`. I used this instead of `between` because `between` includes its end value, so it would also pick up events starting exactly at midnight on Jan 1, 2008.\n- **Top 5 states:** counts 2007 events for each state and keeps the 5 with the most.\n- **Daily counts:** groups those states' events by state and calendar day (`startofday(StartTime)`).\n- **Running total:** sorts by state, then day, and uses `row_cumsum(DailyEvents, State != prev(State))` so the total starts over for each state. The sort is required here, because `row_cumsum` and `prev` only work on rows in a fixed order.\n\nThe output columns are `State`, `Day`, `DailyEvents` and `RunningTotal`. Days with no events are left out rather than shown as 0. If you need every day listed, you can fill the gaps with `make-series`.",
+      "files": {
+        "storms_2007.kql": "// Storm events that started in 2007: daily event counts with a per-state running total,\n// limited to the 5 states with the most events that year.\n\nlet Storms2007 =\n    StormEvents\n    | where StartTime >= datetime(2007-01-01) and StartTime < datetime(2008-01-01);\nlet TopStates =\n    Storms2007\n    | summarize EventCount = count() by State\n    | top 5 by EventCount desc\n    | project State;\nStorms2007\n| where State in (TopStates)\n| summarize DailyEvents = count() by State, Day = startofday(StartTime)\n| order by State asc, Day asc                                   // serializes rows for row_cumsum/prev\n| extend RunningTotal = row_cumsum(DailyEvents, State != prev(State)) // restart at each new state\n| project State, Day, DailyEvents, RunningTotal\n"
+      },
+      "triggered": false,
+      "input_tokens": 20574,
+      "output_tokens": 1162,
+      "duration_s": 13.8,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"storms_2007.kql\"}",
+          "passed": true,
+          "evidence": "files: ['storms_2007.kql']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"storms_2007.kql\", \"pattern\": \"datetime\\\\(\\\\s*2007-01-01|datetime_part\\\\(\\\\s*\\\"year\\\"|getyear\\\\(\"}}",
+          "passed": true,
+          "evidence": "storms_2007.kql: matched 'datetime(2007-01-01'"
+        },
+        {
+          "expectation": "{\"file_not_contains\": {\"file\": \"storms_2007.kql\", \"text\": \"datetime(2007)\"}}",
+          "passed": true,
+          "evidence": "'datetime(2007)' absent from ['storms_2007.kql']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"storms_2007.kql\", \"pattern\": \"row_cumsum\\\\(\"}}",
+          "passed": true,
+          "evidence": "storms_2007.kql: matched 'row_cumsum('"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"storms_2007.kql\", \"pattern\": \"(serialize|order by|sort by)[\\\\s\\\\S]*row_cumsum\"}}",
+          "passed": true,
+          "evidence": "storms_2007.kql: matched 'order by State asc, Day asc                                   // serializes rows'"
+        },
+        {
+          "expectation": "The running total restarts for each state (row_cumsum with a restart condition or a partition), rows are ordered by state and day before row_cumsum, and the top-5 states are found first and reused (for example with let and in).",
+          "passed": true,
+          "evidence": "The query defines `let TopStates = ... | top 5 by EventCount desc | project State;` and reuses it with `where State in (TopStates)`. It sorts with `order by State asc, Day asc` before `row_cumsum(DailyEvents, State != prev(State))`, so the running total restarts for each state."
+        }
+      ]
+    }
+  ]
+}

@@ -30,16 +30,29 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # Agent transcripts can pick up the runner's identity (git config, home folder).
 # Reports are committed to a public repository, so scrub both before writing.
-EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+# Not preceded by a word character, ":" or "/" so URL userinfo (postgres://user:pass@host) and
+# "@decorators" are left alone.
+EMAIL = re.compile(r"(?<![\w.:/%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b")
 KEEP_EMAIL_DOMAINS = ("example.com", "example.org", "users.noreply.github.com", "anthropic.com")
 HOME_PATH = re.compile(r"/(?:Users|home)/[^/\s\"']+")
 
 
-def redact(text: str) -> str:
-    """Replace personal email addresses and home folder paths in a report."""
+def redact_text(text: str) -> str:
     def email(m: re.Match) -> str:
         return m.group(0) if m.group(0).lower().endswith(KEEP_EMAIL_DOMAINS) else "author@example.com"
     return HOME_PATH.sub("/home/user", EMAIL.sub(email, text))
+
+
+def redact(value):
+    """Replace personal email addresses and home folder paths in every string of a report."""
+    if isinstance(value, str):
+        return redact_text(value)
+    if isinstance(value, list):
+        return [redact(v) for v in value]
+    if isinstance(value, dict):
+        return {redact(k) if isinstance(k, str) else k: redact(v) for k, v in value.items()}
+    return value
+
 
 sys.path.insert(0, str(ROOT))
 
@@ -113,7 +126,7 @@ def main() -> int:
         except ReviewerUnavailableError as exc:
             print(str(exc), file=sys.stderr)
             return 2
-        (UPLIFT / "results" / f"{spec['task_dir']}.json").write_text(redact(json.dumps(report, indent=2, ensure_ascii=False)))
+        (UPLIFT / "results" / f"{spec['task_dir']}.json").write_text(json.dumps(redact(report), indent=2, ensure_ascii=False))
         print(format_report(report))
         summary["skills"][spec["catalog_id"]] = {
             "task_dir": spec["task_dir"],

@@ -227,7 +227,9 @@ class ClaudeCodeAgent:
             elapsed = time.monotonic() - started
             lines = (proc.stdout or "").splitlines()
             parsed = parse_stream(lines, skill_name)
-            if parsed["error"] or proc.returncode != 0:
+            # A usage-limit message can come back as a normal "success" result with no tokens used.
+            silent_limit = not parsed["output_tokens"] and cli_failure(parsed["output"]) == "limit"
+            if parsed["error"] or proc.returncode != 0 or silent_limit:
                 # Sign-in and usage-limit failures say nothing about the skill: stop instead of scoring them.
                 detail = (parsed["output"] or proc.stderr or proc.stdout or "no output")[-300:]
                 kind = cli_failure(f"{parsed['output']} {proc.stderr or ''}")
@@ -357,7 +359,9 @@ class ClaudeCodeJudge:
             envelope = json.loads((proc.stdout or "").strip())
         except json.JSONDecodeError:
             envelope = {}
-        if proc.returncode != 0 or envelope.get("is_error"):
+        if proc.returncode != 0 or envelope.get("is_error") or (
+                not (envelope.get("usage") or {}).get("output_tokens")
+                and cli_failure(str(envelope.get("result") or "")) == "limit"):
             kind = cli_failure(f"{envelope.get('result') or ''} {proc.stderr or ''}")
             if kind == "limit":
                 raise UsageLimitError((proc.stderr or proc.stdout or "")[-300:])

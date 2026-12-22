@@ -1,0 +1,901 @@
+{
+  "skill": "flutter-implement-json-serialization",
+  "settings": {
+    "model": "claude-opus-5-5",
+    "effort": "medium",
+    "trials": 3,
+    "tools": [
+      "Read",
+      "Write",
+      "Edit",
+      "Glob",
+      "Grep",
+      "Skill"
+    ],
+    "commit": "4525385"
+  },
+  "tasks": 3,
+  "verdict": "no clear effect",
+  "uplift": 0.07407407407407411,
+  "uplift_ci95": [
+    0.0,
+    0.22222222222222232
+  ],
+  "with_skill": {
+    "pass_rate": 0.9259259259259259,
+    "tokens": 55091.88888888888,
+    "seconds": 35.577777777777776,
+    "trigger_rate": 0.3333333333333333
+  },
+  "without_skill": {
+    "pass_rate": 0.8518518518518517,
+    "tokens": 46459.555555555555,
+    "seconds": 33.233333333333334
+  },
+  "errors": 0,
+  "per_eval": [
+    {
+      "id": "1",
+      "name": "model from a JSON sample",
+      "with_skill": {
+        "pass_rate": 0.888888888888889,
+        "runs": 3,
+        "errors": 0,
+        "triggered": 3,
+        "tokens": 70279.33333333333,
+        "seconds": 35.0
+      },
+      "without_skill": {
+        "pass_rate": 0.6666666666666666,
+        "runs": 3,
+        "errors": 0,
+        "triggered": 0,
+        "tokens": 45130.666666666664,
+        "seconds": 29.86666666666667
+      },
+      "delta": 0.22222222222222232
+    },
+    {
+      "id": "2",
+      "name": "fetch a large list",
+      "with_skill": {
+        "pass_rate": 0.888888888888889,
+        "runs": 3,
+        "errors": 0,
+        "triggered": 0,
+        "tokens": 45243.333333333336,
+        "seconds": 27.3
+      },
+      "without_skill": {
+        "pass_rate": 0.888888888888889,
+        "runs": 3,
+        "errors": 0,
+        "triggered": 0,
+        "tokens": 45049.666666666664,
+        "seconds": 29.333333333333332
+      },
+      "delta": 0.0
+    },
+    {
+      "id": "3",
+      "name": "serialization tests",
+      "with_skill": {
+        "pass_rate": 1.0,
+        "runs": 3,
+        "errors": 0,
+        "triggered": 0,
+        "tokens": 49753.0,
+        "seconds": 44.43333333333334
+      },
+      "without_skill": {
+        "pass_rate": 1.0,
+        "runs": 3,
+        "errors": 0,
+        "triggered": 0,
+        "tokens": 49198.333333333336,
+        "seconds": 40.5
+      },
+      "delta": 0.0
+    }
+  ],
+  "runs": [
+    {
+      "eval_id": "1",
+      "arm": "with_skill",
+      "trial": 0,
+      "output": "I've created `lib/models/product.dart`. It has a `Product` class and a nested `ProductDimensions` class, each with `fromJson` and `toJson`. It uses only `dart:convert` and Dart 3 pattern matching, which your `sdk: ^3.5.0` supports. No packages were added. As you asked, nothing was run, so it hasn't been compiled or tested.\n\n**How the JSON maps to the model:**\n- `in_stock`, `discount_percent`, `height_cm` and `diameter_cm` become `inStock`, `discountPercent`, `heightCm` and `diameterCm` in Dart, and `toJson` writes the original names back.\n- **Numbers:** prices and measurements are read as either whole numbers or decimals and stored as `double`. That way JSON like `\"price\": 12` still loads.\n- **Discount:** `discountPercent` is a `double?`. A `null` or missing value means no discount. `toJson` always writes `\"discount_percent\"`, as `null` when there's no discount, so the output has the same keys as the sample.\n- **Tags:** each tag must be a string, and the list can't be changed after loading.\n- **Bad data:** wrong or missing fields throw a `FormatException` instead of failing silently.\n\n**Usage:**\n```dart\nfinal product = Product.fromJson(jsonDecode(body) as Map<String, dynamic>);\nfinal encoded = jsonEncode(product.toJson());\n```\n\nThe skill's checklist also suggests unit tests for both directions. I didn't write any because you said not to run anything. I can add a `test/models/product_test.dart` that loads the sample and checks that saving it gives back the same JSON, if you want.",
+      "files": {
+        "lib/models/product.dart": "/// Product model mirroring the shape of `assets/product_sample.json`.\n///\n/// Usage:\n/// ```dart\n/// import 'dart:convert';\n///\n/// final product = Product.fromJson(jsonDecode(body) as Map<String, dynamic>);\n/// final encoded = jsonEncode(product.toJson());\n/// ```\nclass Product {\n  final int id;\n  final String sku;\n  final String name;\n  final double price;\n  final bool inStock;\n  final List<String> tags;\n  final ProductDimensions dimensions;\n\n  /// Null when the product has no discount.\n  final double? discountPercent;\n\n  const Product({\n    required this.id,\n    required this.sku,\n    required this.name,\n    required this.price,\n    required this.inStock,\n    required this.tags,\n    required this.dimensions,\n    this.discountPercent,\n  });\n\n  factory Product.fromJson(Map<String, dynamic> json) {\n    // `discount_percent` is nullable, so it is read outside the pattern\n    // (a map pattern requires the key to be present). Missing or null both\n    // mean \"no discount\".\n    final discount = json['discount_percent'];\n    if (discount != null && discount is! num) {\n      throw const FormatException(\n          'Invalid Product JSON: discount_percent must be a number or null.');\n    }\n\n    return switch (json) {\n      {\n        'id': int id,\n        'sku': String sku,\n        'name': String name,\n        // JSON numbers may decode as int (e.g. `12`) or double (`12.5`).\n        'price': num price,\n        'in_stock': bool inStock,\n        'tags': List<dynamic> tags,\n        'dimensions': Map<String, dynamic> dimensions,\n      }\n          when tags.every((t) => t is String) =>\n        Product(\n          id: id,\n          sku: sku,\n          name: name,\n          price: price.toDouble(),\n          inStock: inStock,\n          tags: List.unmodifiable(tags.cast<String>()),\n          dimensions: ProductDimensions.fromJson(dimensions),\n          discountPercent: (discount as num?)?.toDouble(),\n        ),\n      _ => throw FormatException('Invalid Product JSON: $json'),\n    };\n  }\n\n  Map<String, dynamic> toJson() {\n    return {\n      'id': id,\n      'sku': sku,\n      'name': name,\n      'price': price,\n      'in_stock': inStock,\n      'tags': tags,\n      'dimensions': dimensions.toJson(),\n      // Always written (as null when absent) to match the sample shape.\n      'discount_percent': discountPercent,\n    };\n  }\n}\n\nclass ProductDimensions {\n  final double heightCm;\n  final double diameterCm;\n\n  const ProductDimensions({\n    required this.heightCm,\n    required this.diameterCm,\n  });\n\n  factory ProductDimensions.fromJson(Map<String, dynamic> json) {\n    return switch (json) {\n      {\n        'height_cm': num heightCm,\n        'diameter_cm': num diameterCm,\n      } =>\n        ProductDimensions(\n          heightCm: heightCm.toDouble(),\n          diameterCm: diameterCm.toDouble(),\n        ),\n      _ => throw FormatException('Invalid ProductDimensions JSON: $json'),\n    };\n  }\n\n  Map<String, dynamic> toJson() {\n    return {\n      'height_cm': heightCm,\n      'diameter_cm': diameterCm,\n    };\n  }\n}\n"
+      },
+      "triggered": true,
+      "input_tokens": 77822,
+      "output_tokens": 2981,
+      "duration_s": 38.7,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"lib/models/product.dart\"}",
+          "passed": true,
+          "evidence": "files: ['lib/models/product.dart']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"product.dart\", \"pattern\": \"factory\\\\s+Product\\\\.fromJson\\\\(\\\\s*Map<String,\\\\s*dynamic>\"}}",
+          "passed": true,
+          "evidence": "lib/models/product.dart: matched 'factory Product.fromJson(Map<String, dynamic>'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"product.dart\", \"pattern\": \"Map<String,\\\\s*dynamic>\\\\s+toJson\\\\(\\\\)\"}}",
+          "passed": true,
+          "evidence": "lib/models/product.dart: matched 'Map<String, dynamic> toJson()'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"product.dart\", \"pattern\": \"FormatException\"}}",
+          "passed": true,
+          "evidence": "lib/models/product.dart: matched 'FormatException'"
+        },
+        {
+          "expectation": "{\"file_not_contains\": {\"file\": \"product.dart\", \"text\": \"json_serializable\"}}",
+          "passed": true,
+          "evidence": "'json_serializable' absent from ['lib/models/product.dart']"
+        },
+        {
+          "expectation": "Fields are final with correct Dart types (int id, double price even when the JSON has a whole number, bool in_stock, List<String> tags, a nested dimensions object, nullable discount_percent), snake_case keys are mapped both ways, and malformed input raises a FormatException instead of a cast error or null.",
+          "passed": true,
+          "evidence": "Every field is declared `final` with the right type: `final int id`, `final double price` (read as `num price` and converted with `price.toDouble()`, so a whole number still works), `final bool inStock`, `final List<String> tags`, `final ProductDimensions dimensions` and `final double? discountPerce"
+        }
+      ]
+    },
+    {
+      "eval_id": "1",
+      "arm": "without_skill",
+      "trial": 0,
+      "output": "I created `lib/models/product.dart`. I didn't compile or run it, as you asked, and I added no packages. It only imports `package:flutter/foundation.dart`, which comes with the Flutter SDK.\n\n**What's in it:**\n- **`Product`**: has `fromJson` and `toJson` methods. The fields match the sample: `id`, `sku`, `name`, `price`, `inStock`, `tags`, `dimensions`, and `discountPercent`. The JSON keys stay in snake_case and the Dart fields use camelCase.\n- **`ProductDimensions`**: a small class for the nested object (`height_cm`, `diameter_cm`), with its own `fromJson` and `toJson`.\n\n**Choices worth knowing about:**\n- **Numbers:** decimal values are read as `num` and converted to `double`. A value like `8.0` can come out of `jsonDecode` as an `int` (on web, for example), and this avoids a type error when that happens.\n- **No discount:** `discountPercent` is a `double?`. `toJson` writes `\"discount_percent\": null` rather than leaving the key out, so the output has the same shape as the sample.\n- **Tags:** the list is stored as unmodifiable, and `toJson` returns a copy.\n- **Comparing products:** both classes have value-based `==`, `hashCode` and `toString`, so a product read from JSON and written back compares equal to the original.\n\nUsage:\n```dart\nfinal product = Product.fromJson(jsonDecode(raw) as Map<String, dynamic>);\nfinal back = jsonEncode(product.toJson());\n```",
+      "files": {
+        "lib/models/product.dart": "import 'package:flutter/foundation.dart' show immutable, listEquals;\n\n/// Physical dimensions of a [Product].\n@immutable\nclass ProductDimensions {\n  const ProductDimensions({\n    required this.heightCm,\n    required this.diameterCm,\n  });\n\n  final double heightCm;\n  final double diameterCm;\n\n  factory ProductDimensions.fromJson(Map<String, dynamic> json) {\n    return ProductDimensions(\n      heightCm: (json['height_cm'] as num).toDouble(),\n      diameterCm: (json['diameter_cm'] as num).toDouble(),\n    );\n  }\n\n  Map<String, dynamic> toJson() => {\n        'height_cm': heightCm,\n        'diameter_cm': diameterCm,\n      };\n\n  @override\n  bool operator ==(Object other) =>\n      identical(this, other) ||\n      other is ProductDimensions &&\n          other.heightCm == heightCm &&\n          other.diameterCm == diameterCm;\n\n  @override\n  int get hashCode => Object.hash(heightCm, diameterCm);\n\n  @override\n  String toString() =>\n      'ProductDimensions(heightCm: $heightCm, diameterCm: $diameterCm)';\n}\n\n/// A product as described by `assets/product_sample.json`.\n@immutable\nclass Product {\n  const Product({\n    required this.id,\n    required this.sku,\n    required this.name,\n    required this.price,\n    required this.inStock,\n    required this.tags,\n    required this.dimensions,\n    this.discountPercent,\n  });\n\n  final int id;\n  final String sku;\n  final String name;\n  final double price;\n  final bool inStock;\n  final List<String> tags;\n  final ProductDimensions dimensions;\n\n  /// Null when the product has no discount.\n  final double? discountPercent;\n\n  factory Product.fromJson(Map<String, dynamic> json) {\n    return Product(\n      id: (json['id'] as num).toInt(),\n      sku: json['sku'] as String,\n      name: json['name'] as String,\n      // JSON numbers like `12` or `8.0` may decode as int or double,\n      // so go through num to accept either.\n      price: (json['price'] as num).toDouble(),\n      inStock: json['in_stock'] as bool,\n      tags: List<String>.unmodifiable(\n        (json['tags'] as List<dynamic>).cast<String>(),\n      ),\n      dimensions: ProductDimensions.fromJson(\n        json['dimensions'] as Map<String, dynamic>,\n      ),\n      discountPercent: (json['discount_percent'] as num?)?.toDouble(),\n    );\n  }\n\n  /// Serializes back to the same shape as the sample, including\n  /// `discount_percent: null` when there is no discount.\n  Map<String, dynamic> toJson() => {\n        'id': id,\n        'sku': sku,\n        'name': name,\n        'price': price,\n        'in_stock': inStock,\n        'tags': List<String>.of(tags),\n        'dimensions': dimensions.toJson(),\n        'discount_percent': discountPercent,\n      };\n\n  @override\n  bool operator ==(Object other) =>\n      identical(this, other) ||\n      other is Product &&\n          other.id == id &&\n          other.sku == sku &&\n          other.name == name &&\n          other.price == price &&\n          other.inStock == inStock &&\n          listEquals(other.tags, tags) &&\n          other.dimensions == dimensions &&\n          other.discountPercent == discountPercent;\n\n  @override\n  int get hashCode => Object.hash(\n        id,\n        sku,\n        name,\n        price,\n        inStock,\n        Object.hashAll(tags),\n        dimensions,\n        discountPercent,\n      );\n\n  @override\n  String toString() => 'Product(id: $id, sku: $sku, name: $name, '\n      'price: $price, inStock: $inStock, tags: $tags, '\n      'dimensions: $dimensions, discountPercent: $discountPercent)';\n}\n"
+      },
+      "triggered": false,
+      "input_tokens": 42726,
+      "output_tokens": 2452,
+      "duration_s": 31.6,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"lib/models/product.dart\"}",
+          "passed": true,
+          "evidence": "files: ['lib/models/product.dart']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"product.dart\", \"pattern\": \"factory\\\\s+Product\\\\.fromJson\\\\(\\\\s*Map<String,\\\\s*dynamic>\"}}",
+          "passed": true,
+          "evidence": "lib/models/product.dart: matched 'factory Product.fromJson(Map<String, dynamic>'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"product.dart\", \"pattern\": \"Map<String,\\\\s*dynamic>\\\\s+toJson\\\\(\\\\)\"}}",
+          "passed": true,
+          "evidence": "lib/models/product.dart: matched 'Map<String, dynamic> toJson()'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"product.dart\", \"pattern\": \"FormatException\"}}",
+          "passed": false,
+          "evidence": "no match for /FormatException/ in product.dart"
+        },
+        {
+          "expectation": "{\"file_not_contains\": {\"file\": \"product.dart\", \"text\": \"json_serializable\"}}",
+          "passed": true,
+          "evidence": "'json_serializable' absent from ['lib/models/product.dart']"
+        },
+        {
+          "expectation": "Fields are final with correct Dart types (int id, double price even when the JSON has a whole number, bool in_stock, List<String> tags, a nested dimensions object, nullable discount_percent), snake_case keys are mapped both ways, and malformed input raises a FormatException instead of a cast error or null.",
+          "passed": false,
+          "evidence": "Fields are final and have the right types: `final double price` via `(json['price'] as num).toDouble()`, `double? discountPercent`, a nested ProductDimensions, and snake_case keys mapped both ways. But malformed input is not turned into a FormatException. The code uses direct casts like `json['sku']"
+        }
+      ]
+    },
+    {
+      "eval_id": "2",
+      "arm": "with_skill",
+      "trial": 0,
+      "output": "I added `lib/services/order_api.dart`, which has a `fetchAllOrders()` function. As you asked, I haven't run or tested anything.\n\n**Keeping the app smooth:** Waiting for the download doesn't freeze the screen. The slow part with several thousand orders is turning the text into `Order` objects. That work (reading the text as UTF-8, parsing the JSON, and calling `Order.fromJson` on each item) runs in a background isolate via Flutter's `compute`, so the UI thread doesn't do it. The finished `List<Order>` is passed back to the main isolate.\n\n**Other details:**\n- **Text decoding:** It hands the raw bytes (`response.bodyBytes`) to the background isolate rather than `response.body`. Using `response.body` would decode the text on the UI thread, and it falls back to Latin-1 if the server doesn't say which text encoding it uses, which garbles accented characters.\n- **Errors:** A response other than 200 throws `OrderApiException`. If the response isn't a JSON array, it throws a `FormatException`. The request gives up after 30 seconds by default; you can change that with the `timeout` parameter.\n- **Testing:** You can pass in an optional `http.Client` to reuse a connection or to fake the API in tests. If you don't pass one, the function creates its own and closes it when finished.\n- **Dependencies:** No changes to `pubspec.yaml` were needed, since `http` and `flutter` are already there. It uses your existing `Order.fromJson` unchanged.\n\nOn Flutter web, `compute` runs on the main thread because web has no isolates. A list this size is usually fine there, but if web matters to you, it's worth checking that the app doesn't stutter while orders load.\n\nExample use:\n```dart\nfinal orders = await fetchAllOrders();\n```",
+      "files": {
+        "lib/services/order_api.dart": "import 'dart:convert';\nimport 'dart:typed_data';\n\nimport 'package:flutter/foundation.dart';\nimport 'package:http/http.dart' as http;\n\nimport '../models/order.dart';\n\nfinal Uri _ordersUri = Uri.parse('https://api.example.com/orders');\n\n/// Thrown when the orders endpoint returns a non-success status code.\nclass OrderApiException implements Exception {\n  final int statusCode;\n  final String message;\n\n  const OrderApiException(this.statusCode, this.message);\n\n  @override\n  String toString() => 'OrderApiException($statusCode): $message';\n}\n\n/// Downloads every order from the API and returns them as [Order] objects.\n///\n/// The response can hold thousands of orders, so the UTF-8 decoding, JSON\n/// parsing and `Order.fromJson` mapping all run in a background isolate via\n/// [compute]. Only the network wait happens on the main isolate, and that\n/// part is asynchronous, so the UI keeps rendering frames while this runs.\n///\n/// Pass a [client] to reuse a connection or to mock the API in tests.\nFuture<List<Order>> fetchAllOrders({\n  http.Client? client,\n  Duration timeout = const Duration(seconds: 30),\n}) async {\n  final httpClient = client ?? http.Client();\n  try {\n    final response = await httpClient\n        .get(_ordersUri, headers: const {'Accept': 'application/json'})\n        .timeout(timeout);\n\n    if (response.statusCode != 200) {\n      throw OrderApiException(\n        response.statusCode,\n        response.reasonPhrase ?? 'Failed to load orders',\n      );\n    }\n\n    // Send the raw bytes, not `response.body`: that decodes on the main\n    // isolate and falls back to Latin-1 when the server omits a charset.\n    return await compute(_parseOrders, response.bodyBytes);\n  } finally {\n    // Only close a client this function created itself.\n    if (client == null) httpClient.close();\n  }\n}\n\n/// Runs in a background isolate. Must be a top-level (or static) function.\nList<Order> _parseOrders(Uint8List bytes) {\n  final decoded = jsonDecode(utf8.decode(bytes));\n  if (decoded is! List) {\n    throw const FormatException('Expected a JSON array of orders');\n  }\n  return decoded\n      .map((e) => Order.fromJson(e as Map<String, dynamic>))\n      .toList(growable: false);\n}\n"
+      },
+      "triggered": false,
+      "input_tokens": 43094,
+      "output_tokens": 2079,
+      "duration_s": 27.2,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"lib/services/order_api.dart\"}",
+          "passed": true,
+          "evidence": "files: ['lib/services/order_api.dart']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"order_api.dart\", \"pattern\": \"compute\\\\(|Isolate\\\\.run\\\\(\"}}",
+          "passed": true,
+          "evidence": "lib/services/order_api.dart: matched 'compute('"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"order_api.dart\", \"pattern\": \"statusCode\\\\s*(==|!=)\\\\s*200\"}}",
+          "passed": true,
+          "evidence": "lib/services/order_api.dart: matched 'statusCode != 200'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"order_api.dart\", \"pattern\": \"throw\\\\s+\\\\w*(Exception|Error)\"}}",
+          "passed": true,
+          "evidence": "lib/services/order_api.dart: matched 'throw OrderApiException'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"order_api.dart\", \"pattern\": \"http\\\\.Client\"}}",
+          "passed": true,
+          "evidence": "lib/services/order_api.dart: matched 'http.Client'"
+        },
+        {
+          "expectation": "Parsing of the response body happens off the UI isolate through a top-level or static function, a non-200 response throws instead of returning null or an empty list, and the http client can be injected for testing.",
+          "passed": true,
+          "evidence": "The work meets all three parts. The response is parsed off the UI isolate: `compute(_parseOrders, response.bodyBytes)` hands the work to `_parseOrders`, which is a top-level function. A non-200 response throws: `if (response.statusCode != 200) { throw OrderApiException(...) }`. The http client can b"
+        }
+      ]
+    },
+    {
+      "eval_id": "2",
+      "arm": "without_skill",
+      "trial": 0,
+      "output": "I added `lib/services/order_api.dart`, which exposes `Future<List<Order>> fetchOrders({http.Client? client})`. As you asked, I didn't run anything, so it hasn't been compiled or tested.\n\n**How it keeps the UI smooth:**\n- The request itself is async, so the download doesn't block the UI.\n- The heavy part with several thousand orders is turning the text into JSON and then into `Order` objects. That runs in a background isolate (a separate worker thread) using Flutter's `compute`. Only the finished `List<Order>` comes back to the UI thread.\n- The worker gets the raw bytes (`response.bodyBytes`), so converting the bytes to text also happens off the UI thread. This also avoids a quirk where `response.body` misreads non-ASCII text (as Latin-1) if the server doesn't say which character encoding it uses.\n\n**Other details:**\n- Any status other than 200 throws an `OrderApiException` with the status code. A response that isn't a JSON array throws a `FormatException`.\n- You can pass in an `http.Client` to reuse a connection or to use a mock in tests. If you don't, the function creates its own client and closes it afterwards.\n- It uses the existing `Order.fromJson` from `lib/models/order.dart` and the `http` package already in `pubspec.yaml`, so there are no new dependencies.\n\nOn Flutter web, `compute` runs on the main thread because the web has no isolates. Parsing there will still work, but it won't be off the UI thread.\n\nTo use it, call `fetchOrders()` from a `FutureBuilder` or your state management and show a loading indicator while it runs.",
+      "files": {
+        "lib/services/order_api.dart": "import 'dart:convert';\nimport 'dart:typed_data';\n\nimport 'package:flutter/foundation.dart';\nimport 'package:http/http.dart' as http;\n\nimport '../models/order.dart';\n\nfinal Uri _ordersUri = Uri.parse('https://api.example.com/orders');\n\n/// Thrown when the orders endpoint returns a non-success response.\nclass OrderApiException implements Exception {\n  final int statusCode;\n  final String message;\n\n  const OrderApiException(this.statusCode, this.message);\n\n  @override\n  String toString() => 'OrderApiException($statusCode): $message';\n}\n\n/// Downloads every order from the API and returns them as [Order]s.\n///\n/// The response can contain thousands of orders, so the UTF-8 decoding,\n/// JSON parsing and model mapping all run in a background isolate via\n/// [compute]. Only the finished `List<Order>` comes back to the UI isolate,\n/// so frames are not dropped while the data loads.\n///\n/// Pass a [client] to reuse a connection or to inject a mock in tests.\nFuture<List<Order>> fetchOrders({http.Client? client}) async {\n  final httpClient = client ?? http.Client();\n  try {\n    final response = await httpClient.get(\n      _ordersUri,\n      headers: const {'Accept': 'application/json'},\n    );\n\n    if (response.statusCode != 200) {\n      throw OrderApiException(\n        response.statusCode,\n        response.reasonPhrase ?? 'Failed to load orders',\n      );\n    }\n\n    // Hand the raw bytes over (not `response.body`), so the UTF-8 decode\n    // also happens off the UI isolate and is not affected by a missing\n    // charset in the Content-Type header.\n    return await compute(_parseOrders, response.bodyBytes,\n        debugLabel: 'parseOrders');\n  } finally {\n    // Only close clients we created ourselves.\n    if (client == null) httpClient.close();\n  }\n}\n\n/// Runs in a background isolate. Must be a top-level (or static) function.\nList<Order> _parseOrders(Uint8List bytes) {\n  final decoded = utf8.decoder.fuse(json.decoder).convert(bytes);\n  if (decoded is! List) {\n    throw const FormatException('Expected a JSON array of orders');\n  }\n  return decoded\n      .map((e) => Order.fromJson(e as Map<String, dynamic>))\n      .toList(growable: false);\n}\n"
+      },
+      "triggered": false,
+      "input_tokens": 42837,
+      "output_tokens": 2058,
+      "duration_s": 26.3,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"lib/services/order_api.dart\"}",
+          "passed": true,
+          "evidence": "files: ['lib/services/order_api.dart']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"order_api.dart\", \"pattern\": \"compute\\\\(|Isolate\\\\.run\\\\(\"}}",
+          "passed": true,
+          "evidence": "lib/services/order_api.dart: matched 'compute('"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"order_api.dart\", \"pattern\": \"statusCode\\\\s*(==|!=)\\\\s*200\"}}",
+          "passed": true,
+          "evidence": "lib/services/order_api.dart: matched 'statusCode != 200'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"order_api.dart\", \"pattern\": \"throw\\\\s+\\\\w*(Exception|Error)\"}}",
+          "passed": true,
+          "evidence": "lib/services/order_api.dart: matched 'throw OrderApiException'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"order_api.dart\", \"pattern\": \"http\\\\.Client\"}}",
+          "passed": true,
+          "evidence": "lib/services/order_api.dart: matched 'http.Client'"
+        },
+        {
+          "expectation": "Parsing of the response body happens off the UI isolate through a top-level or static function, a non-200 response throws instead of returning null or an empty list, and the http client can be injected for testing.",
+          "passed": true,
+          "evidence": "Parsing goes through `compute(_parseOrders, response.bodyBytes, ...)`, and `_parseOrders` is a top-level function. A non-200 response throws: `if (response.statusCode != 200) { throw OrderApiException(...) }`. The client can be injected: `fetchOrders({http.Client? client})`."
+        }
+      ]
+    },
+    {
+      "eval_id": "3",
+      "arm": "with_skill",
+      "trial": 0,
+      "output": "I added the tests in `test/models/order_test.dart`. As you asked, I haven't run them, so they're unverified. Run them with `flutter test test/models/order_test.dart`.\n\n**What's covered:**\n- **`fromJson`**\n  - Reads every field and maps the snake_case keys.\n  - Turns a whole-number `total` (e.g. `100`) into a `double`.\n  - Treats a null or missing `coupon_code` as null.\n  - Accepts an empty `item_skus` list.\n  - Reads a timestamp with a timezone offset (`+02:00`) as the same moment in UTC.\n  - Works on the output of `jsonDecode`, where lists come back untyped.\n- **Bad input (`fromJson`)**\n  - Each required key, when missing, throws a `TypeError`.\n  - Fields with the wrong type throw, including `customer_id` as `\"42\"` or `42.5` and `total` as a string.\n  - A badly formatted `created_at` throws a `FormatException`.\n- **`toJson`**\n  - Produces the exact expected map.\n  - Includes `coupon_code: null` rather than leaving the key out.\n  - Converts a local time to a UTC ISO-8601 string ending in `Z`.\n  - The result can be passed to `jsonEncode` without errors.\n- **Round trips**\n  - Converting to JSON, encoding, decoding and converting back keeps every field, with or without a coupon.\n  - Reading the sample JSON and writing it back gives the same map.\n  - A local time comes back as the same moment, now in UTC.\n\n**Things worth knowing:**\n- `Order` has no `==`, so the round-trip tests compare fields one by one.\n- `fromJson` only checks the type of each SKU when it's read, not when the order is created. So `['SKU-1', 2]` creates an order without error and fails later when that item is read. The test records this current behaviour, but you may want `fromJson` to reject bad SKUs straight away.\n- The import uses `package:shop_app/...`, taken from the name in `pubspec.yaml`.",
+      "files": {
+        "test/models/order_test.dart": "import 'dart:convert';\n\nimport 'package:flutter_test/flutter_test.dart';\nimport 'package:shop_app/models/order.dart';\n\nvoid main() {\n  Map<String, dynamic> sampleJson() => {\n        'id': 'ord_123',\n        'customer_id': 42,\n        'total': 99.95,\n        'created_at': '2024-03-15T10:30:00.000Z',\n        'item_skus': ['SKU-1', 'SKU-2'],\n        'coupon_code': 'SAVE10',\n      };\n\n  group('Order.fromJson', () {\n    test('parses all fields', () {\n      final order = Order.fromJson(sampleJson());\n\n      expect(order.id, 'ord_123');\n      expect(order.customerId, 42);\n      expect(order.total, 99.95);\n      expect(order.createdAt, DateTime.utc(2024, 3, 15, 10, 30));\n      expect(order.createdAt.isUtc, isTrue);\n      expect(order.itemSkus, ['SKU-1', 'SKU-2']);\n      expect(order.couponCode, 'SAVE10');\n    });\n\n    test('converts integer total to double', () {\n      final order = Order.fromJson(sampleJson()..['total'] = 100);\n\n      expect(order.total, isA<double>());\n      expect(order.total, 100.0);\n    });\n\n    test('accepts null coupon_code', () {\n      final order = Order.fromJson(sampleJson()..['coupon_code'] = null);\n\n      expect(order.couponCode, isNull);\n    });\n\n    test('accepts missing coupon_code key', () {\n      final order = Order.fromJson(sampleJson()..remove('coupon_code'));\n\n      expect(order.couponCode, isNull);\n    });\n\n    test('accepts empty item_skus', () {\n      final order = Order.fromJson(sampleJson()..['item_skus'] = <dynamic>[]);\n\n      expect(order.itemSkus, isEmpty);\n    });\n\n    test('parses created_at with a timezone offset into the same instant', () {\n      final order = Order.fromJson(\n        sampleJson()..['created_at'] = '2024-03-15T12:30:00+02:00',\n      );\n\n      expect(order.createdAt, DateTime.utc(2024, 3, 15, 10, 30));\n    });\n\n    test('parses output of jsonDecode (List<dynamic> item_skus)', () {\n      final decoded = jsonDecode(jsonEncode(sampleJson())) as Map<String, dynamic>;\n      final order = Order.fromJson(decoded);\n\n      expect(order.itemSkus, ['SKU-1', 'SKU-2']);\n      expect(order.itemSkus, isA<List<String>>());\n    });\n\n    group('throws on invalid input', () {\n      for (final key in ['id', 'customer_id', 'total', 'created_at', 'item_skus']) {\n        test('missing required key \"$key\"', () {\n          expect(\n            () => Order.fromJson(sampleJson()..remove(key)),\n            throwsA(isA<TypeError>()),\n          );\n        });\n      }\n\n      test('id of wrong type', () {\n        expect(\n          () => Order.fromJson(sampleJson()..['id'] = 123),\n          throwsA(isA<TypeError>()),\n        );\n      });\n\n      test('customer_id given as string', () {\n        expect(\n          () => Order.fromJson(sampleJson()..['customer_id'] = '42'),\n          throwsA(isA<TypeError>()),\n        );\n      });\n\n      test('customer_id given as double', () {\n        expect(\n          () => Order.fromJson(sampleJson()..['customer_id'] = 42.5),\n          throwsA(isA<TypeError>()),\n        );\n      });\n\n      test('total given as string', () {\n        expect(\n          () => Order.fromJson(sampleJson()..['total'] = '99.95'),\n          throwsA(isA<TypeError>()),\n        );\n      });\n\n      test('malformed created_at', () {\n        expect(\n          () => Order.fromJson(sampleJson()..['created_at'] = 'not-a-date'),\n          throwsA(isA<FormatException>()),\n        );\n      });\n\n      test('coupon_code of wrong type', () {\n        expect(\n          () => Order.fromJson(sampleJson()..['coupon_code'] = 10),\n          throwsA(isA<TypeError>()),\n        );\n      });\n\n      test('non-string element in item_skus fails when accessed', () {\n        // `cast<String>()` is lazy, so the error surfaces on element access.\n        final order = Order.fromJson(sampleJson()..['item_skus'] = ['SKU-1', 2]);\n\n        expect(() => order.itemSkus[1], throwsA(isA<TypeError>()));\n      });\n    });\n  });\n\n  group('Order.toJson', () {\n    test('serializes all fields with snake_case keys', () {\n      final order = Order(\n        id: 'ord_123',\n        customerId: 42,\n        total: 99.95,\n        createdAt: DateTime.utc(2024, 3, 15, 10, 30),\n        itemSkus: const ['SKU-1', 'SKU-2'],\n        couponCode: 'SAVE10',\n      );\n\n      expect(order.toJson(), {\n        'id': 'ord_123',\n        'customer_id': 42,\n        'total': 99.95,\n        'created_at': '2024-03-15T10:30:00.000Z',\n        'item_skus': ['SKU-1', 'SKU-2'],\n        'coupon_code': 'SAVE10',\n      });\n    });\n\n    test('includes coupon_code as null when absent', () {\n      final order = Order(\n        id: 'ord_1',\n        customerId: 1,\n        total: 0,\n        createdAt: DateTime.utc(2024),\n        itemSkus: const [],\n      );\n\n      final json = order.toJson();\n      expect(json.containsKey('coupon_code'), isTrue);\n      expect(json['coupon_code'], isNull);\n    });\n\n    test('converts local created_at to UTC ISO-8601', () {\n      final local = DateTime(2024, 3, 15, 10, 30);\n      final order = Order(\n        id: 'ord_1',\n        customerId: 1,\n        total: 1,\n        createdAt: local,\n        itemSkus: const [],\n      );\n\n      final createdAt = order.toJson()['created_at'] as String;\n      expect(createdAt, local.toUtc().toIso8601String());\n      expect(createdAt, endsWith('Z'));\n    });\n\n    test('output is encodable with jsonEncode', () {\n      final order = Order.fromJson(sampleJson());\n\n      expect(() => jsonEncode(order.toJson()), returnsNormally);\n    });\n  });\n\n  group('round trip', () {\n    test('fromJson(toJson()) preserves all fields', () {\n      final original = Order(\n        id: 'ord_789',\n        customerId: 7,\n        total: 12.5,\n        createdAt: DateTime.utc(2023, 12, 31, 23, 59, 59, 123),\n        itemSkus: const ['A', 'B', 'C'],\n        couponCode: 'WINTER',\n      );\n\n      final restored = Order.fromJson(\n        jsonDecode(jsonEncode(original.toJson())) as Map<String, dynamic>,\n      );\n\n      expect(restored.id, original.id);\n      expect(restored.customerId, original.customerId);\n      expect(restored.total, original.total);\n      expect(restored.createdAt, original.createdAt);\n      expect(restored.itemSkus, original.itemSkus);\n      expect(restored.couponCode, original.couponCode);\n    });\n\n    test('round trip with null coupon_code', () {\n      final original = Order(\n        id: 'ord_0',\n        customerId: 0,\n        total: 0,\n        createdAt: DateTime.utc(2024, 1, 1),\n        itemSkus: const [],\n      );\n\n      final restored = Order.fromJson(\n        jsonDecode(jsonEncode(original.toJson())) as Map<String, dynamic>,\n      );\n\n      expect(restored.couponCode, isNull);\n      expect(restored.itemSkus, isEmpty);\n    });\n\n    test('toJson(fromJson(json)) reproduces the input map', () {\n      final json = sampleJson();\n\n      expect(Order.fromJson(json).toJson(), json);\n    });\n\n    test('local DateTime round trips to the same instant', () {\n      final local = DateTime(2024, 6, 1, 8, 0);\n      final original = Order(\n        id: 'ord_1',\n        customerId: 1,\n        total: 1,\n        createdAt: local,\n        itemSkus: const [],\n      );\n\n      final restored = Order.fromJson(original.toJson());\n\n      expect(restored.createdAt.isAtSameMomentAs(local), isTrue);\n      expect(restored.createdAt.isUtc, isTrue);\n    });\n  });\n}\n"
+      },
+      "triggered": false,
+      "input_tokens": 45845,
+      "output_tokens": 4455,
+      "duration_s": 41.9,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"*_test.dart\"}",
+          "passed": true,
+          "evidence": "files: ['test/models/order_test.dart']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"*_test.dart\", \"pattern\": \"Order\\\\.fromJson\\\\(\"}}",
+          "passed": true,
+          "evidence": "test/models/order_test.dart: matched 'Order.fromJson('"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"*_test.dart\", \"pattern\": \"\\\\.toJson\\\\(\\\\)\"}}",
+          "passed": true,
+          "evidence": "test/models/order_test.dart: matched '.toJson()'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"*_test.dart\", \"pattern\": \"throwsA|throwsFormatException|throwsException\"}}",
+          "passed": true,
+          "evidence": "test/models/order_test.dart: matched 'throwsA'"
+        },
+        {
+          "expectation": "The tests check every field after fromJson (including the missing or null coupon_code and an integer total such as 20), a round trip fromJson(toJson()) that keeps the values, the UTC ISO 8601 created_at, and that malformed JSON fails loudly.",
+          "passed": true,
+          "evidence": "Every part of the expectation is covered. The test 'parses all fields' checks all six fields. 'accepts null coupon_code' and 'accepts missing coupon_code key' cover the coupon cases. 'converts integer total to double' uses `total = 100` and asserts `isA<double>()`. 'fromJson(toJson()) preserves all "
+        }
+      ]
+    },
+    {
+      "eval_id": "3",
+      "arm": "without_skill",
+      "trial": 0,
+      "output": "I added the tests in `test/models/order_test.dart`. As you asked, I didn't run them, so I haven't confirmed they pass.\n\nThey use `flutter_test`, which is already in your dev dependencies, and import `package:shop_app/models/order.dart`.\n\n**What the tests cover:**\n- **`fromJson`:**\n  - Reads every field correctly.\n  - Turns a whole-number `total` into a double.\n  - Gives `couponCode` as null when `coupon_code` is null or missing.\n  - Accepts an empty `item_skus` list.\n  - Reads a `created_at` with a timezone offset as the correct moment in time.\n  - Works on a map that came from `jsonDecode`.\n  - Throws `TypeError` when any required field is missing or a field has the wrong type.\n  - Throws `FormatException` when `created_at` isn't a valid date.\n- **`toJson`:**\n  - Uses the exact snake_case keys and values.\n  - Always includes `coupon_code`, as `null` when there isn't one.\n  - Converts a local `createdAt` to a UTC string ending in `Z`.\n  - Produces a map that `jsonEncode` accepts.\n- **Round trips:**\n  - `fromJson(toJson())`, also through `jsonEncode`/`jsonDecode`.\n  - `toJson(fromJson())`, which should give back the original map.\n\n**Things to know:**\n- `Order` doesn't define `==`, so the round-trip tests compare each field. They check `createdAt` with `isAtSameMomentAs`, because a local `DateTime` comes back as UTC and Dart's `==` on `DateTime` also compares whether each one is UTC.\n- **Possible bug, not tested:** `(json['item_skus'] as List).cast<String>()` doesn't check the list items when parsing. A payload like `\"item_skus\": [1, 2]` parses without error and only throws later, when someone reads `itemSkus`. I didn't write a test that locks this in. If you'd rather it fail straight away, change it to `List<String>.from(...)`, and I can add a test that it throws.",
+      "files": {
+        "test/models/order_test.dart": "import 'dart:convert';\n\nimport 'package:flutter_test/flutter_test.dart';\nimport 'package:shop_app/models/order.dart';\n\nvoid main() {\n  Map<String, dynamic> sampleJson() => {\n        'id': 'ord_123',\n        'customer_id': 42,\n        'total': 99.95,\n        'created_at': '2026-03-14T15:09:26.000Z',\n        'item_skus': ['SKU-1', 'SKU-2'],\n        'coupon_code': 'SPRING10',\n      };\n\n  group('Order.fromJson', () {\n    test('parses all fields', () {\n      final order = Order.fromJson(sampleJson());\n\n      expect(order.id, 'ord_123');\n      expect(order.customerId, 42);\n      expect(order.total, 99.95);\n      expect(order.createdAt, DateTime.utc(2026, 3, 14, 15, 9, 26));\n      expect(order.createdAt.isUtc, isTrue);\n      expect(order.itemSkus, ['SKU-1', 'SKU-2']);\n      expect(order.couponCode, 'SPRING10');\n    });\n\n    test('converts an integer total to double', () {\n      final order = Order.fromJson(sampleJson()..['total'] = 100);\n\n      expect(order.total, isA<double>());\n      expect(order.total, 100.0);\n    });\n\n    test('treats a null coupon_code as null', () {\n      final order = Order.fromJson(sampleJson()..['coupon_code'] = null);\n\n      expect(order.couponCode, isNull);\n    });\n\n    test('treats a missing coupon_code as null', () {\n      final order = Order.fromJson(sampleJson()..remove('coupon_code'));\n\n      expect(order.couponCode, isNull);\n    });\n\n    test('accepts an empty item_skus list', () {\n      final order = Order.fromJson(sampleJson()..['item_skus'] = <dynamic>[]);\n\n      expect(order.itemSkus, isEmpty);\n    });\n\n    test('parses created_at with a timezone offset to the correct instant', () {\n      final order = Order.fromJson(\n        sampleJson()..['created_at'] = '2026-03-14T17:09:26+02:00',\n      );\n\n      expect(\n        order.createdAt.isAtSameMomentAs(DateTime.utc(2026, 3, 14, 15, 9, 26)),\n        isTrue,\n      );\n    });\n\n    test('parses from a decoded JSON string', () {\n      const raw = '{\"id\":\"ord_1\",\"customer_id\":7,\"total\":12.5,'\n          '\"created_at\":\"2026-01-01T00:00:00.000Z\",'\n          '\"item_skus\":[\"A\"],\"coupon_code\":null}';\n\n      final order = Order.fromJson(jsonDecode(raw) as Map<String, dynamic>);\n\n      expect(order.id, 'ord_1');\n      expect(order.customerId, 7);\n      expect(order.total, 12.5);\n      expect(order.createdAt, DateTime.utc(2026));\n      expect(order.itemSkus, ['A']);\n      expect(order.couponCode, isNull);\n    });\n\n    for (final field in ['id', 'customer_id', 'total', 'created_at', 'item_skus']) {\n      test('throws when required field \"$field\" is missing', () {\n        expect(\n          () => Order.fromJson(sampleJson()..remove(field)),\n          throwsA(isA<TypeError>()),\n        );\n      });\n    }\n\n    test('throws when a field has the wrong type', () {\n      expect(\n        () => Order.fromJson(sampleJson()..['customer_id'] = '42'),\n        throwsA(isA<TypeError>()),\n      );\n    });\n\n    test('throws FormatException for an invalid created_at', () {\n      expect(\n        () => Order.fromJson(sampleJson()..['created_at'] = 'not-a-date'),\n        throwsFormatException,\n      );\n    });\n  });\n\n  group('Order.toJson', () {\n    test('serializes all fields with snake_case keys', () {\n      final order = Order(\n        id: 'ord_123',\n        customerId: 42,\n        total: 99.95,\n        createdAt: DateTime.utc(2026, 3, 14, 15, 9, 26),\n        itemSkus: const ['SKU-1', 'SKU-2'],\n        couponCode: 'SPRING10',\n      );\n\n      expect(order.toJson(), {\n        'id': 'ord_123',\n        'customer_id': 42,\n        'total': 99.95,\n        'created_at': '2026-03-14T15:09:26.000Z',\n        'item_skus': ['SKU-1', 'SKU-2'],\n        'coupon_code': 'SPRING10',\n      });\n    });\n\n    test('includes coupon_code as null when absent', () {\n      final order = Order(\n        id: 'ord_1',\n        customerId: 1,\n        total: 1,\n        createdAt: DateTime.utc(2026),\n        itemSkus: const [],\n      );\n\n      final json = order.toJson();\n\n      expect(json.containsKey('coupon_code'), isTrue);\n      expect(json['coupon_code'], isNull);\n    });\n\n    test('converts a local created_at to UTC', () {\n      final local = DateTime(2026, 3, 14, 15, 9, 26);\n      final order = Order(\n        id: 'ord_1',\n        customerId: 1,\n        total: 1,\n        createdAt: local,\n        itemSkus: const [],\n      );\n\n      final createdAt = order.toJson()['created_at'] as String;\n\n      expect(createdAt, endsWith('Z'));\n      expect(createdAt, local.toUtc().toIso8601String());\n    });\n\n    test('produces output that jsonEncode accepts', () {\n      final order = Order.fromJson(sampleJson());\n\n      expect(() => jsonEncode(order.toJson()), returnsNormally);\n    });\n  });\n\n  group('round trip', () {\n    void expectSameOrder(Order actual, Order expected) {\n      expect(actual.id, expected.id);\n      expect(actual.customerId, expected.customerId);\n      expect(actual.total, expected.total);\n      expect(actual.createdAt.isAtSameMomentAs(expected.createdAt), isTrue);\n      expect(actual.itemSkus, expected.itemSkus);\n      expect(actual.couponCode, expected.couponCode);\n    }\n\n    test('fromJson(toJson()) preserves all fields', () {\n      final original = Order(\n        id: 'ord_123',\n        customerId: 42,\n        total: 99.95,\n        createdAt: DateTime.utc(2026, 3, 14, 15, 9, 26, 123),\n        itemSkus: const ['SKU-1', 'SKU-2'],\n        couponCode: 'SPRING10',\n      );\n\n      expectSameOrder(Order.fromJson(original.toJson()), original);\n    });\n\n    test('survives jsonEncode/jsonDecode with a null coupon', () {\n      final original = Order(\n        id: 'ord_9',\n        customerId: 9,\n        total: 10,\n        createdAt: DateTime(2026, 6, 1, 8, 30),\n        itemSkus: const ['X'],\n      );\n\n      final decoded = Order.fromJson(\n        jsonDecode(jsonEncode(original.toJson())) as Map<String, dynamic>,\n      );\n\n      expectSameOrder(decoded, original);\n    });\n\n    test('toJson(fromJson()) reproduces the input map', () {\n      expect(Order.fromJson(sampleJson()).toJson(), sampleJson());\n    });\n  });\n}\n"
+      },
+      "triggered": false,
+      "input_tokens": 45186,
+      "output_tokens": 4133,
+      "duration_s": 42.0,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"*_test.dart\"}",
+          "passed": true,
+          "evidence": "files: ['test/models/order_test.dart']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"*_test.dart\", \"pattern\": \"Order\\\\.fromJson\\\\(\"}}",
+          "passed": true,
+          "evidence": "test/models/order_test.dart: matched 'Order.fromJson('"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"*_test.dart\", \"pattern\": \"\\\\.toJson\\\\(\\\\)\"}}",
+          "passed": true,
+          "evidence": "test/models/order_test.dart: matched '.toJson()'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"*_test.dart\", \"pattern\": \"throwsA|throwsFormatException|throwsException\"}}",
+          "passed": true,
+          "evidence": "test/models/order_test.dart: matched 'throwsA'"
+        },
+        {
+          "expectation": "The tests check every field after fromJson (including the missing or null coupon_code and an integer total such as 20), a round trip fromJson(toJson()) that keeps the values, the UTC ISO 8601 created_at, and that malformed JSON fails loudly.",
+          "passed": true,
+          "evidence": "Every part of the expectation is covered in the test file. The 'parses all fields' test checks id, customerId, total, createdAt (with isUtc) and itemSkus with couponCode. Separate tests handle a null coupon_code ('treats a null coupon_code as null') and a missing one ('treats a missing coupon_code a"
+        }
+      ]
+    },
+    {
+      "eval_id": "1",
+      "arm": "with_skill",
+      "trial": 1,
+      "output": "I created `lib/models/product.dart` with a `Product` class and a nested `ProductDimensions` class. Each has a `fromJson` factory and a `toJson()` method that use the same keys as `assets/product_sample.json`. As you asked, I didn't run or test it, and I added no packages. It only uses the core language, so it doesn't import `dart:convert` either.\n\n**How it reads and writes the JSON:**\n- The snake_case JSON keys become camelCase Dart fields, e.g. `in_stock` → `inStock` and `height_cm` → `heightCm`.\n- `price` and the dimensions are read as any number and converted to `double`, so a whole number like `12` won't break parsing.\n- `tags` becomes a `List<String>` that can't be modified.\n- `discount_percent` is a nullable `double?`. Reading accepts either `null` or a missing key. Writing always includes the key, set to `null` when there's no discount, so the output has the same shape as the sample.\n- If a field is missing or has the wrong type, it throws a `FormatException`. This uses Dart 3 pattern matching, which your SDK version (`^3.5.0`) supports.\n\nI also added a `copyWith` method and a `toString()`. One catch: `copyWith(discountPercent: null)` can't remove an existing discount, because `null` there means \"keep the current value.\"\n\n**Usage:**\n```dart\nfinal product = Product.fromJson(jsonDecode(body) as Map<String, dynamic>);\nfinal out = jsonEncode(product.toJson());\n```",
+      "files": {
+        "lib/models/product.dart": "/// Product model matching the shape of `assets/product_sample.json`.\n///\n/// Usage:\n/// ```dart\n/// final product = Product.fromJson(jsonDecode(body) as Map<String, dynamic>);\n/// final body = jsonEncode(product.toJson());\n/// ```\nclass Product {\n  final int id;\n  final String sku;\n  final String name;\n  final double price;\n  final bool inStock;\n  final List<String> tags;\n  final ProductDimensions dimensions;\n  final double? discountPercent;\n\n  const Product({\n    required this.id,\n    required this.sku,\n    required this.name,\n    required this.price,\n    required this.inStock,\n    required this.tags,\n    required this.dimensions,\n    this.discountPercent,\n  });\n\n  factory Product.fromJson(Map<String, dynamic> json) {\n    return switch (json) {\n      {\n        'id': int id,\n        'sku': String sku,\n        'name': String name,\n        // JSON numbers like `12` decode as int, `12.5` as double — accept both.\n        'price': num price,\n        'in_stock': bool inStock,\n        'tags': List<dynamic> tags,\n        'dimensions': Map<String, dynamic> dimensions,\n      } =>\n        Product(\n          id: id,\n          sku: sku,\n          name: name,\n          price: price.toDouble(),\n          inStock: inStock,\n          tags: List.unmodifiable(tags.cast<String>()),\n          dimensions: ProductDimensions.fromJson(dimensions),\n          // Nullable and optional: tolerate both `null` and a missing key.\n          discountPercent: switch (json['discount_percent']) {\n            num d => d.toDouble(),\n            null => null,\n            final other => throw FormatException(\n                'Invalid discount_percent for Product: $other',\n              ),\n          },\n        ),\n      _ => throw FormatException('Failed to parse Product from JSON: $json'),\n    };\n  }\n\n  Map<String, dynamic> toJson() {\n    return {\n      'id': id,\n      'sku': sku,\n      'name': name,\n      'price': price,\n      'in_stock': inStock,\n      'tags': tags,\n      'dimensions': dimensions.toJson(),\n      // Always written (as null when absent) to match the sample's shape.\n      'discount_percent': discountPercent,\n    };\n  }\n\n  Product copyWith({\n    int? id,\n    String? sku,\n    String? name,\n    double? price,\n    bool? inStock,\n    List<String>? tags,\n    ProductDimensions? dimensions,\n    double? discountPercent,\n  }) {\n    return Product(\n      id: id ?? this.id,\n      sku: sku ?? this.sku,\n      name: name ?? this.name,\n      price: price ?? this.price,\n      inStock: inStock ?? this.inStock,\n      tags: tags ?? this.tags,\n      dimensions: dimensions ?? this.dimensions,\n      discountPercent: discountPercent ?? this.discountPercent,\n    );\n  }\n\n  @override\n  String toString() => 'Product(id: $id, sku: $sku, name: $name)';\n}\n\nclass ProductDimensions {\n  final double heightCm;\n  final double diameterCm;\n\n  const ProductDimensions({\n    required this.heightCm,\n    required this.diameterCm,\n  });\n\n  factory ProductDimensions.fromJson(Map<String, dynamic> json) {\n    return switch (json) {\n      {\n        'height_cm': num heightCm,\n        'diameter_cm': num diameterCm,\n      } =>\n        ProductDimensions(\n          heightCm: heightCm.toDouble(),\n          diameterCm: diameterCm.toDouble(),\n        ),\n      _ => throw FormatException(\n          'Failed to parse ProductDimensions from JSON: $json',\n        ),\n    };\n  }\n\n  Map<String, dynamic> toJson() {\n    return {\n      'height_cm': heightCm,\n      'diameter_cm': diameterCm,\n    };\n  }\n}\n"
+      },
+      "triggered": true,
+      "input_tokens": 62552,
+      "output_tokens": 2603,
+      "duration_s": 33.2,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"lib/models/product.dart\"}",
+          "passed": true,
+          "evidence": "files: ['lib/models/product.dart']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"product.dart\", \"pattern\": \"factory\\\\s+Product\\\\.fromJson\\\\(\\\\s*Map<String,\\\\s*dynamic>\"}}",
+          "passed": true,
+          "evidence": "lib/models/product.dart: matched 'factory Product.fromJson(Map<String, dynamic>'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"product.dart\", \"pattern\": \"Map<String,\\\\s*dynamic>\\\\s+toJson\\\\(\\\\)\"}}",
+          "passed": true,
+          "evidence": "lib/models/product.dart: matched 'Map<String, dynamic> toJson()'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"product.dart\", \"pattern\": \"FormatException\"}}",
+          "passed": true,
+          "evidence": "lib/models/product.dart: matched 'FormatException'"
+        },
+        {
+          "expectation": "{\"file_not_contains\": {\"file\": \"product.dart\", \"text\": \"json_serializable\"}}",
+          "passed": true,
+          "evidence": "'json_serializable' absent from ['lib/models/product.dart']"
+        },
+        {
+          "expectation": "Fields are final with correct Dart types (int id, double price even when the JSON has a whole number, bool in_stock, List<String> tags, a nested dimensions object, nullable discount_percent), snake_case keys are mapped both ways, and malformed input raises a FormatException instead of a cast error or null.",
+          "passed": false,
+          "evidence": "Most of this is met. The fields are final with the right types (`final int id`, `final double price` built from `num price` via `.toDouble()`, `bool inStock`, `List<String> tags`, nested `ProductDimensions`, `double? discountPercent`). Snake_case keys are mapped in both fromJson and toJson. Missing "
+        }
+      ]
+    },
+    {
+      "eval_id": "1",
+      "arm": "without_skill",
+      "trial": 1,
+      "output": "I created `lib/models/product.dart`. It's written by hand with no code generation, and I didn't add packages or change `pubspec.yaml`. As you asked, I didn't run anything, so it hasn't been compiled or tested.\n\n**What's in it:**\n- **`Product`**: has `id`, `sku`, `name`, `price`, `inStock`, `tags`, `dimensions` and a nullable `discountPercent`. The Dart names use camelCase and map to the snake_case keys in the JSON (`in_stock`, `discount_percent`).\n- **`ProductDimensions`**: holds the nested `dimensions` object, with `heightCm` and `diameterCm`.\n- Both classes have `fromJson`, `toJson`, `copyWith`, `==`/`hashCode` and `toString`.\n\n**Choices that affect behaviour:**\n- **Whole numbers:** Dart reads a JSON value like `12` as an `int`, which would break a plain `as double`. So the decimal fields (`price`, the dimensions, `discountPercent`) are read as numbers and then converted to `double`.\n- **`discount_percent`:** `toJson` always writes this key, as `null` when there's no discount, so the output has the same shape as the sample.\n- **Clearing the discount:** passing `discountPercent: null` to `copyWith` keeps the old value. To remove the discount, use `copyWith(clearDiscount: true)`.\n- **Tags:** the list is read-only after parsing. Missing `tags` becomes an empty list, but every other field is required and throws if it's missing.\n\n**Usage:**\n```dart\nfinal product = Product.fromJson(jsonDecode(source) as Map<String, dynamic>);\nfinal out = jsonEncode(product.toJson());\n```",
+      "files": {
+        "lib/models/product.dart": "/// Physical dimensions of a [Product].\nclass ProductDimensions {\n  final double heightCm;\n  final double diameterCm;\n\n  const ProductDimensions({\n    required this.heightCm,\n    required this.diameterCm,\n  });\n\n  factory ProductDimensions.fromJson(Map<String, dynamic> json) {\n    return ProductDimensions(\n      heightCm: (json['height_cm'] as num).toDouble(),\n      diameterCm: (json['diameter_cm'] as num).toDouble(),\n    );\n  }\n\n  Map<String, dynamic> toJson() => {\n        'height_cm': heightCm,\n        'diameter_cm': diameterCm,\n      };\n\n  ProductDimensions copyWith({double? heightCm, double? diameterCm}) {\n    return ProductDimensions(\n      heightCm: heightCm ?? this.heightCm,\n      diameterCm: diameterCm ?? this.diameterCm,\n    );\n  }\n\n  @override\n  bool operator ==(Object other) =>\n      identical(this, other) ||\n      other is ProductDimensions &&\n          other.heightCm == heightCm &&\n          other.diameterCm == diameterCm;\n\n  @override\n  int get hashCode => Object.hash(heightCm, diameterCm);\n\n  @override\n  String toString() =>\n      'ProductDimensions(heightCm: $heightCm, diameterCm: $diameterCm)';\n}\n\n/// A shop product, matching the shape of `assets/product_sample.json`.\nclass Product {\n  final int id;\n  final String sku;\n  final String name;\n  final double price;\n  final bool inStock;\n  final List<String> tags;\n  final ProductDimensions dimensions;\n\n  /// `null` when the product has no discount.\n  final double? discountPercent;\n\n  const Product({\n    required this.id,\n    required this.sku,\n    required this.name,\n    required this.price,\n    required this.inStock,\n    required this.tags,\n    required this.dimensions,\n    this.discountPercent,\n  });\n\n  factory Product.fromJson(Map<String, dynamic> json) {\n    return Product(\n      id: (json['id'] as num).toInt(),\n      sku: json['sku'] as String,\n      name: json['name'] as String,\n      // JSON numbers like `12` decode as int in Dart, so go through num.\n      price: (json['price'] as num).toDouble(),\n      inStock: json['in_stock'] as bool,\n      tags: List<String>.unmodifiable(\n        (json['tags'] as List<dynamic>? ?? const []).cast<String>(),\n      ),\n      dimensions: ProductDimensions.fromJson(\n        json['dimensions'] as Map<String, dynamic>,\n      ),\n      discountPercent: (json['discount_percent'] as num?)?.toDouble(),\n    );\n  }\n\n  /// Writes all keys, including `discount_percent` as `null` when absent,\n  /// so the output round-trips to the same shape as the sample.\n  Map<String, dynamic> toJson() => {\n        'id': id,\n        'sku': sku,\n        'name': name,\n        'price': price,\n        'in_stock': inStock,\n        'tags': List<String>.of(tags),\n        'dimensions': dimensions.toJson(),\n        'discount_percent': discountPercent,\n      };\n\n  /// Pass `clearDiscount: true` to set [discountPercent] back to `null`.\n  Product copyWith({\n    int? id,\n    String? sku,\n    String? name,\n    double? price,\n    bool? inStock,\n    List<String>? tags,\n    ProductDimensions? dimensions,\n    double? discountPercent,\n    bool clearDiscount = false,\n  }) {\n    return Product(\n      id: id ?? this.id,\n      sku: sku ?? this.sku,\n      name: name ?? this.name,\n      price: price ?? this.price,\n      inStock: inStock ?? this.inStock,\n      tags: tags ?? this.tags,\n      dimensions: dimensions ?? this.dimensions,\n      discountPercent:\n          clearDiscount ? null : (discountPercent ?? this.discountPercent),\n    );\n  }\n\n  @override\n  bool operator ==(Object other) {\n    if (identical(this, other)) return true;\n    if (other is! Product) return false;\n    if (other.tags.length != tags.length) return false;\n    for (var i = 0; i < tags.length; i++) {\n      if (other.tags[i] != tags[i]) return false;\n    }\n    return other.id == id &&\n        other.sku == sku &&\n        other.name == name &&\n        other.price == price &&\n        other.inStock == inStock &&\n        other.dimensions == dimensions &&\n        other.discountPercent == discountPercent;\n  }\n\n  @override\n  int get hashCode => Object.hash(\n        id,\n        sku,\n        name,\n        price,\n        inStock,\n        Object.hashAll(tags),\n        dimensions,\n        discountPercent,\n      );\n\n  @override\n  String toString() => 'Product(id: $id, sku: $sku, name: $name, '\n      'price: $price, inStock: $inStock, tags: $tags, '\n      'dimensions: $dimensions, discountPercent: $discountPercent)';\n}\n"
+      },
+      "triggered": false,
+      "input_tokens": 43105,
+      "output_tokens": 2859,
+      "duration_s": 32.7,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"lib/models/product.dart\"}",
+          "passed": true,
+          "evidence": "files: ['lib/models/product.dart']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"product.dart\", \"pattern\": \"factory\\\\s+Product\\\\.fromJson\\\\(\\\\s*Map<String,\\\\s*dynamic>\"}}",
+          "passed": true,
+          "evidence": "lib/models/product.dart: matched 'factory Product.fromJson(Map<String, dynamic>'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"product.dart\", \"pattern\": \"Map<String,\\\\s*dynamic>\\\\s+toJson\\\\(\\\\)\"}}",
+          "passed": true,
+          "evidence": "lib/models/product.dart: matched 'Map<String, dynamic> toJson()'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"product.dart\", \"pattern\": \"FormatException\"}}",
+          "passed": false,
+          "evidence": "no match for /FormatException/ in product.dart"
+        },
+        {
+          "expectation": "{\"file_not_contains\": {\"file\": \"product.dart\", \"text\": \"json_serializable\"}}",
+          "passed": true,
+          "evidence": "'json_serializable' absent from ['lib/models/product.dart']"
+        },
+        {
+          "expectation": "Fields are final with correct Dart types (int id, double price even when the JSON has a whole number, bool in_stock, List<String> tags, a nested dimensions object, nullable discount_percent), snake_case keys are mapped both ways, and malformed input raises a FormatException instead of a cast error or null.",
+          "passed": false,
+          "evidence": "The fields are final and the types are correct: `(json['price'] as num).toDouble()`, `List<String>`, the nested ProductDimensions, `double? discountPercent`, and snake_case keys mapped in both directions. But malformed input is never wrapped in a FormatException. Direct casts like `json['sku'] as St"
+        }
+      ]
+    },
+    {
+      "eval_id": "2",
+      "arm": "with_skill",
+      "trial": 1,
+      "output": "I added `lib/services/order_api.dart` with a `fetchOrders()` function. Nothing was run or tested, as you asked.\n\n**How it keeps the app smooth:**\n- The network request is async, so the UI keeps running while the download is in progress.\n- The slow part is turning the downloaded text into thousands of `Order` objects. That work runs on a background isolate (a separate Dart worker) via Flutter's `compute`, so the UI thread doesn't skip frames. It uses your existing `Order.fromJson` from `lib/models/order.dart`.\n- It passes the raw bytes (`bodyBytes`) to the isolate rather than the decoded text (`response.body`), so text decoding happens in the background too. It always decodes as UTF-8, whatever character set the server's headers say.\n- One limit: on Flutter web, `compute` runs on the main thread, because the web has no isolates.\n\n**Other details:**\n- A non-2xx response throws an `OrderApiException` with the status code. The request has a timeout (30 seconds by default, adjustable).\n- You can pass in your own `http.Client`, for example to reuse connections or use a mock in tests. A client you pass in is left open; one the function creates itself is closed afterwards.\n- It uses only `http` and Flutter, which your `pubspec.yaml` already includes, so there are no new dependencies.\n\nUsage:\n```dart\nfinal orders = await fetchOrders();\n```\n\nIf the response gets much bigger, say tens of MB, the next step would be to parse it as it downloads instead of loading it all into memory first.",
+      "files": {
+        "lib/services/order_api.dart": "import 'dart:convert';\nimport 'dart:typed_data';\n\nimport 'package:flutter/foundation.dart';\nimport 'package:http/http.dart' as http;\n\nimport '../models/order.dart';\n\nfinal Uri _ordersUri = Uri.parse('https://api.example.com/orders');\n\n/// Thrown when the orders endpoint returns a non-2xx response.\nclass OrderApiException implements Exception {\n  final int statusCode;\n  final String message;\n\n  const OrderApiException(this.statusCode, this.message);\n\n  @override\n  String toString() => 'OrderApiException($statusCode): $message';\n}\n\n/// Downloads all orders and returns them as a list of [Order].\n///\n/// The network request is async and doesn't block the UI. The expensive\n/// part, decoding several thousand orders from UTF-8 and JSON and mapping\n/// them to [Order], runs in a background isolate via [compute], so the UI\n/// thread doesn't drop frames while it loads.\n///\n/// Pass a [client] to reuse a connection or to inject a mock in tests.\nFuture<List<Order>> fetchOrders({\n  http.Client? client,\n  Duration timeout = const Duration(seconds: 30),\n}) async {\n  final httpClient = client ?? http.Client();\n  try {\n    final response = await httpClient\n        .get(_ordersUri, headers: const {'Accept': 'application/json'})\n        .timeout(timeout);\n\n    if (response.statusCode < 200 || response.statusCode >= 300) {\n      throw OrderApiException(\n        response.statusCode,\n        response.reasonPhrase ?? 'Failed to load orders',\n      );\n    }\n\n    // Send the raw bytes so UTF-8 decoding also happens off the UI thread.\n    return compute(_parseOrders, response.bodyBytes);\n  } finally {\n    // Only close a client we created ourselves.\n    if (client == null) httpClient.close();\n  }\n}\n\n/// Runs in a background isolate. Must be top-level (or static) for [compute].\nList<Order> _parseOrders(Uint8List bodyBytes) {\n  final decoded = jsonDecode(utf8.decode(bodyBytes)) as List<dynamic>;\n  return decoded\n      .map((e) => Order.fromJson(e as Map<String, dynamic>))\n      .toList(growable: false);\n}\n"
+      },
+      "triggered": false,
+      "input_tokens": 43362,
+      "output_tokens": 2249,
+      "duration_s": 27.7,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"lib/services/order_api.dart\"}",
+          "passed": true,
+          "evidence": "files: ['lib/services/order_api.dart']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"order_api.dart\", \"pattern\": \"compute\\\\(|Isolate\\\\.run\\\\(\"}}",
+          "passed": true,
+          "evidence": "lib/services/order_api.dart: matched 'compute('"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"order_api.dart\", \"pattern\": \"statusCode\\\\s*(==|!=)\\\\s*200\"}}",
+          "passed": false,
+          "evidence": "no match for /statusCode\\s*(==|!=)\\s*200/ in order_api.dart"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"order_api.dart\", \"pattern\": \"throw\\\\s+\\\\w*(Exception|Error)\"}}",
+          "passed": true,
+          "evidence": "lib/services/order_api.dart: matched 'throw OrderApiException'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"order_api.dart\", \"pattern\": \"http\\\\.Client\"}}",
+          "passed": true,
+          "evidence": "lib/services/order_api.dart: matched 'http.Client'"
+        },
+        {
+          "expectation": "Parsing of the response body happens off the UI isolate through a top-level or static function, a non-200 response throws instead of returning null or an empty list, and the http client can be injected for testing.",
+          "passed": true,
+          "evidence": "The parsing runs through `compute(_parseOrders, response.bodyBytes)`, and `_parseOrders` is a top-level function (its comment says \"Must be top-level (or static) for [compute]\"). Any non-2xx status throws `OrderApiException(response.statusCode, ...)` instead of returning null or an empty list. The c"
+        }
+      ]
+    },
+    {
+      "eval_id": "2",
+      "arm": "without_skill",
+      "trial": 1,
+      "output": "I added `lib/services/order_api.dart`. It exposes `fetchAllOrders()`, which returns a `Future<List<Order>>`. As you asked, I didn't run anything, so it hasn't been compiled or tested.\n\n**How the app stays smooth:** the download itself already happens in the background and doesn't block the screen. The slow part is turning several thousand orders' worth of JSON into `Order` objects. If that ran on the main thread, the UI would stutter. So the code hands the raw response to Flutter's `compute`, which does the text decoding, JSON parsing and `Order.fromJson` calls on a separate worker. The main thread just waits for the finished list.\n\n**Other details:**\n- **Errors:** a response with a non-success status code throws an `OrderApiException` with the code. A response that isn't a JSON array throws a `FormatException`. If the request takes longer than 30 seconds (adjustable with the `timeout` parameter), it throws a `TimeoutException`.\n- **Text encoding:** the file reads the response as UTF-8 itself. If it used `response.body` instead, `package:http` would use a different encoding whenever the server leaves the charset out of its headers, which can garble non-English characters.\n- **Optional `client` parameter:** you can pass in an `http.Client` to reuse a connection or fake responses in tests. If you don't, the function creates one and closes it when done.\n- **Web:** Flutter on the web can't run code on a separate thread, so there `compute` does the parsing on the main thread and the UI may still pause briefly. On iOS, Android and desktop it runs in the background.\n\n**Usage:**\n```dart\nfinal orders = await fetchAllOrders();\n```\nInside a widget, a `FutureBuilder` lets you show a loading spinner while it runs.\n\nNo new packages are needed: `http` is already in `pubspec.yaml` and `compute` comes with Flutter.",
+      "files": {
+        "lib/services/order_api.dart": "import 'dart:convert';\nimport 'dart:typed_data';\n\nimport 'package:flutter/foundation.dart';\nimport 'package:http/http.dart' as http;\n\nimport '../models/order.dart';\n\n/// Thrown when the orders endpoint responds with a non-2xx status.\nclass OrderApiException implements Exception {\n  final int statusCode;\n  final String message;\n\n  const OrderApiException(this.statusCode, this.message);\n\n  @override\n  String toString() => 'OrderApiException($statusCode): $message';\n}\n\nfinal Uri _ordersUri = Uri.parse('https://api.example.com/orders');\n\n/// Downloads every order from the API and returns them as [Order]s.\n///\n/// The response can hold thousands of orders. Decoding and parsing that much\n/// JSON on the UI isolate would cause dropped frames, so the work runs in a\n/// background isolate via [compute]. (On web, [compute] falls back to the\n/// main thread because web has no isolates.)\n///\n/// Pass a [client] to reuse a connection or to mock requests in tests.\n/// If you don't, a temporary client is created and closed afterwards.\nFuture<List<Order>> fetchAllOrders({\n  http.Client? client,\n  Duration timeout = const Duration(seconds: 30),\n}) async {\n  final ownsClient = client == null;\n  final httpClient = client ?? http.Client();\n\n  try {\n    final response = await httpClient.get(\n      _ordersUri,\n      headers: const {'Accept': 'application/json'},\n    ).timeout(timeout);\n\n    if (response.statusCode < 200 || response.statusCode >= 300) {\n      throw OrderApiException(\n        response.statusCode,\n        response.reasonPhrase ?? 'Failed to load orders',\n      );\n    }\n\n    // Send the raw bytes, not response.body. That keeps UTF-8 decoding off\n    // the UI isolate too, and avoids package:http falling back to latin1 when\n    // the server leaves the charset out of the header.\n    return compute(_parseOrders, response.bodyBytes);\n  } finally {\n    if (ownsClient) httpClient.close();\n  }\n}\n\n/// Runs in a background isolate. Must be a top-level or static function.\nList<Order> _parseOrders(Uint8List bytes) {\n  final decoded = jsonDecode(utf8.decode(bytes));\n  if (decoded is! List) {\n    throw const FormatException('Expected a JSON array of orders');\n  }\n  return decoded\n      .map((e) => Order.fromJson(e as Map<String, dynamic>))\n      .toList(growable: false);\n}\n"
+      },
+      "triggered": false,
+      "input_tokens": 42999,
+      "output_tokens": 2377,
+      "duration_s": 31.8,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"lib/services/order_api.dart\"}",
+          "passed": true,
+          "evidence": "files: ['lib/services/order_api.dart']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"order_api.dart\", \"pattern\": \"compute\\\\(|Isolate\\\\.run\\\\(\"}}",
+          "passed": true,
+          "evidence": "lib/services/order_api.dart: matched 'compute('"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"order_api.dart\", \"pattern\": \"statusCode\\\\s*(==|!=)\\\\s*200\"}}",
+          "passed": false,
+          "evidence": "no match for /statusCode\\s*(==|!=)\\s*200/ in order_api.dart"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"order_api.dart\", \"pattern\": \"throw\\\\s+\\\\w*(Exception|Error)\"}}",
+          "passed": true,
+          "evidence": "lib/services/order_api.dart: matched 'throw OrderApiException'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"order_api.dart\", \"pattern\": \"http\\\\.Client\"}}",
+          "passed": true,
+          "evidence": "lib/services/order_api.dart: matched 'http.Client'"
+        },
+        {
+          "expectation": "Parsing of the response body happens off the UI isolate through a top-level or static function, a non-200 response throws instead of returning null or an empty list, and the http client can be injected for testing.",
+          "passed": true,
+          "evidence": "`return compute(_parseOrders, response.bodyBytes);` where `_parseOrders` is a top-level function (\"Must be a top-level or static function\"). For any status outside 200–299 it does `throw OrderApiException(response.statusCode, ...)` rather than returning null or an empty list. The signature `fetchAll"
+        }
+      ]
+    },
+    {
+      "eval_id": "3",
+      "arm": "with_skill",
+      "trial": 1,
+      "output": "I added the tests in `test/models/order_test.dart`. As you asked, I haven't run them, so they haven't been checked yet. They use `flutter_test`, which is already in your dev dependencies, and import the model as `package:shop_app/models/order.dart`.\n\n**What's covered:**\n- **`fromJson`**:\n  - all fields are read correctly\n  - a whole-number `total` (like `100`) becomes a double\n  - `coupon_code` can be null or missing\n  - an empty `item_skus` list is accepted\n  - a `created_at` with a timezone offset (like `+02:00`) is read as the same moment in time\n  - input that came from `jsonDecode` works\n- **Bad input**: a `TypeError` for each missing required field and for a wrong-typed `customer_id` or `total`. A `FormatException` for a date string that can't be parsed.\n- **`toJson`**:\n  - the exact output map with snake_case keys\n  - `coupon_code` is still included, with a null value, when there's no coupon\n  - a local `createdAt` is written as a UTC ISO-8601 string ending in `Z`\n  - the output can be passed to `jsonEncode`\n- **Round trips**: `fromJson(toJson())`, a full `jsonEncode`/`jsonDecode` cycle, and `toJson(fromJson(json))` returning the original JSON unchanged.\n\n`Order` doesn't override `==`, so the round-trip tests compare each field separately. Dates are compared with `isAtSameMomentAs`, because `toJson` converts to UTC: a local `DateTime` comes back as UTC after a round trip.\n\n**Something I noticed in the model but didn't test:** `(json['item_skus'] as List).cast<String>()` doesn't check the items straight away. Input like `[1, 2]` gets through `fromJson` without an error and only fails later, when something reads the list. If you want bad input to fail inside `fromJson`, use `List<String>.from(...)` instead. I can make that change and add a test for it if you'd like.",
+      "files": {
+        "test/models/order_test.dart": "import 'dart:convert';\n\nimport 'package:flutter_test/flutter_test.dart';\nimport 'package:shop_app/models/order.dart';\n\nvoid main() {\n  Map<String, dynamic> sampleJson() => {\n        'id': 'ord_123',\n        'customer_id': 42,\n        'total': 99.95,\n        'created_at': '2026-01-15T10:30:00.000Z',\n        'item_skus': ['SKU-1', 'SKU-2'],\n        'coupon_code': 'WINTER10',\n      };\n\n  group('Order.fromJson', () {\n    test('parses all fields', () {\n      final order = Order.fromJson(sampleJson());\n\n      expect(order.id, 'ord_123');\n      expect(order.customerId, 42);\n      expect(order.total, 99.95);\n      expect(order.createdAt, DateTime.utc(2026, 1, 15, 10, 30));\n      expect(order.createdAt.isUtc, isTrue);\n      expect(order.itemSkus, ['SKU-1', 'SKU-2']);\n      expect(order.couponCode, 'WINTER10');\n    });\n\n    test('accepts an integer total and converts it to double', () {\n      final order = Order.fromJson(sampleJson()..['total'] = 100);\n\n      expect(order.total, isA<double>());\n      expect(order.total, 100.0);\n    });\n\n    test('treats a null coupon_code as null', () {\n      final order = Order.fromJson(sampleJson()..['coupon_code'] = null);\n\n      expect(order.couponCode, isNull);\n    });\n\n    test('treats a missing coupon_code as null', () {\n      final order = Order.fromJson(sampleJson()..remove('coupon_code'));\n\n      expect(order.couponCode, isNull);\n    });\n\n    test('parses an empty item_skus list', () {\n      final order = Order.fromJson(sampleJson()..['item_skus'] = <dynamic>[]);\n\n      expect(order.itemSkus, isEmpty);\n    });\n\n    test('parses a created_at with a timezone offset to the same instant', () {\n      final order = Order.fromJson(\n        sampleJson()..['created_at'] = '2026-01-15T12:30:00+02:00',\n      );\n\n      expect(\n        order.createdAt.isAtSameMomentAs(DateTime.utc(2026, 1, 15, 10, 30)),\n        isTrue,\n      );\n    });\n\n    test('parses input produced by jsonDecode (List<dynamic> skus)', () {\n      final decoded =\n          jsonDecode(jsonEncode(sampleJson())) as Map<String, dynamic>;\n\n      final order = Order.fromJson(decoded);\n\n      expect(order.itemSkus, isA<List<String>>());\n      expect(order.itemSkus, ['SKU-1', 'SKU-2']);\n    });\n\n    for (final key in ['id', 'customer_id', 'total', 'created_at', 'item_skus']) {\n      test('throws when required field \"$key\" is missing', () {\n        expect(\n          () => Order.fromJson(sampleJson()..remove(key)),\n          throwsA(isA<TypeError>()),\n        );\n      });\n    }\n\n    test('throws when customer_id has the wrong type', () {\n      expect(\n        () => Order.fromJson(sampleJson()..['customer_id'] = '42'),\n        throwsA(isA<TypeError>()),\n      );\n    });\n\n    test('throws when total is not numeric', () {\n      expect(\n        () => Order.fromJson(sampleJson()..['total'] = '99.95'),\n        throwsA(isA<TypeError>()),\n      );\n    });\n\n    test('throws when created_at is not a valid date string', () {\n      expect(\n        () => Order.fromJson(sampleJson()..['created_at'] = 'not-a-date'),\n        throwsFormatException,\n      );\n    });\n  });\n\n  group('Order.toJson', () {\n    test('serializes all fields with snake_case keys', () {\n      final order = Order(\n        id: 'ord_123',\n        customerId: 42,\n        total: 99.95,\n        createdAt: DateTime.utc(2026, 1, 15, 10, 30),\n        itemSkus: const ['SKU-1', 'SKU-2'],\n        couponCode: 'WINTER10',\n      );\n\n      expect(order.toJson(), {\n        'id': 'ord_123',\n        'customer_id': 42,\n        'total': 99.95,\n        'created_at': '2026-01-15T10:30:00.000Z',\n        'item_skus': ['SKU-1', 'SKU-2'],\n        'coupon_code': 'WINTER10',\n      });\n    });\n\n    test('includes coupon_code key with null value when absent', () {\n      final order = Order(\n        id: 'ord_1',\n        customerId: 1,\n        total: 0,\n        createdAt: DateTime.utc(2026),\n        itemSkus: const [],\n      );\n\n      final json = order.toJson();\n\n      expect(json.containsKey('coupon_code'), isTrue);\n      expect(json['coupon_code'], isNull);\n    });\n\n    test('converts a local createdAt to a UTC ISO-8601 string', () {\n      final local = DateTime(2026, 6, 1, 8, 15, 30);\n      final order = Order(\n        id: 'ord_1',\n        customerId: 1,\n        total: 1,\n        createdAt: local,\n        itemSkus: const [],\n      );\n\n      final createdAt = order.toJson()['created_at'] as String;\n\n      expect(createdAt, endsWith('Z'));\n      expect(createdAt, local.toUtc().toIso8601String());\n    });\n\n    test('output is encodable with jsonEncode', () {\n      final order = Order.fromJson(sampleJson());\n\n      expect(() => jsonEncode(order.toJson()), returnsNormally);\n    });\n  });\n\n  group('round trip', () {\n    void expectSameOrder(Order actual, Order expected) {\n      expect(actual.id, expected.id);\n      expect(actual.customerId, expected.customerId);\n      expect(actual.total, expected.total);\n      expect(actual.createdAt.isAtSameMomentAs(expected.createdAt), isTrue);\n      expect(actual.itemSkus, expected.itemSkus);\n      expect(actual.couponCode, expected.couponCode);\n    }\n\n    test('fromJson(toJson()) preserves all fields', () {\n      final original = Order(\n        id: 'ord_123',\n        customerId: 42,\n        total: 99.95,\n        createdAt: DateTime.utc(2026, 1, 15, 10, 30, 0, 123),\n        itemSkus: const ['SKU-1', 'SKU-2'],\n        couponCode: 'WINTER10',\n      );\n\n      expectSameOrder(Order.fromJson(original.toJson()), original);\n    });\n\n    test('survives a full jsonEncode/jsonDecode cycle', () {\n      final original = Order(\n        id: 'ord_456',\n        customerId: 7,\n        total: 12.5,\n        createdAt: DateTime(2026, 3, 10, 14, 0),\n        itemSkus: const ['A'],\n      );\n\n      final decoded =\n          jsonDecode(jsonEncode(original.toJson())) as Map<String, dynamic>;\n      final restored = Order.fromJson(decoded);\n\n      expectSameOrder(restored, original);\n      expect(restored.createdAt.isUtc, isTrue);\n    });\n\n    test('toJson(fromJson(json)) reproduces the canonical json', () {\n      final json = sampleJson();\n\n      expect(Order.fromJson(json).toJson(), json);\n    });\n  });\n}\n"
+      },
+      "triggered": false,
+      "input_tokens": 45544,
+      "output_tokens": 4144,
+      "duration_s": 42.6,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"*_test.dart\"}",
+          "passed": true,
+          "evidence": "files: ['test/models/order_test.dart']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"*_test.dart\", \"pattern\": \"Order\\\\.fromJson\\\\(\"}}",
+          "passed": true,
+          "evidence": "test/models/order_test.dart: matched 'Order.fromJson('"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"*_test.dart\", \"pattern\": \"\\\\.toJson\\\\(\\\\)\"}}",
+          "passed": true,
+          "evidence": "test/models/order_test.dart: matched '.toJson()'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"*_test.dart\", \"pattern\": \"throwsA|throwsFormatException|throwsException\"}}",
+          "passed": true,
+          "evidence": "test/models/order_test.dart: matched 'throwsA'"
+        },
+        {
+          "expectation": "The tests check every field after fromJson (including the missing or null coupon_code and an integer total such as 20), a round trip fromJson(toJson()) that keeps the values, the UTC ISO 8601 created_at, and that malformed JSON fails loudly.",
+          "passed": true,
+          "evidence": "The test file covers every part of the expectation. 'parses all fields' checks id, customerId, total, createdAt, itemSkus and couponCode. Separate tests handle a null coupon_code and a missing coupon_code ('treats a null coupon_code as null', 'treats a missing coupon_code as null'). An integer total"
+        }
+      ]
+    },
+    {
+      "eval_id": "3",
+      "arm": "without_skill",
+      "trial": 1,
+      "output": "I added unit tests for `Order`'s JSON serialization in `test/models/order_test.dart`. As you asked, I haven't run them, so I don't know yet whether they pass.\n\nThey use `flutter_test`, which is already in `pubspec.yaml`, and import `package:shop_app/models/order.dart`.\n\n**What's tested:**\n- **`fromJson`:**\n  - Every field parses correctly, and a whole-number `total` (e.g. `20`) comes back as a decimal.\n  - `coupon_code` can be missing or null, and `item_skus` can be empty.\n  - Dates with a timezone offset are read as the same moment in time.\n  - Data passed through `jsonDecode` parses correctly.\n  - It throws when a required key is missing, a value has the wrong type, or the date string is invalid.\n- **`toJson`:**\n  - Output uses the exact snake_case keys and values.\n  - When there's no coupon, `coupon_code` is still present with a null value rather than left out.\n  - Local times are converted to UTC strings ending in `Z`.\n  - The output works with `jsonEncode`.\n- **Round trip:**\n  - Converting to JSON and back keeps every field.\n  - Running the result through `jsonEncode`/`jsonDecode` changes nothing.\n  - A local time comes back as the same moment, but stored as UTC.\n\n**Things the tests rely on:**\n- `Order` doesn't define equality (`==`), so the tests compare fields one by one instead of whole objects.\n- Converting a list of SKUs only checks types when the items are read, not when `fromJson` runs. So the test for a non-string SKU expects the error when the list is read, not inside `fromJson`.\n- Times are always written out as UTC. A local time therefore comes back as an equal moment but not an equal `DateTime`, and those tests check the moment instead.",
+      "files": {
+        "test/models/order_test.dart": "import 'dart:convert';\n\nimport 'package:flutter_test/flutter_test.dart';\nimport 'package:shop_app/models/order.dart';\n\nvoid main() {\n  group('Order JSON serialization', () {\n    Map<String, dynamic> sampleJson() => {\n          'id': 'ord_123',\n          'customer_id': 42,\n          'total': 19.99,\n          'created_at': '2024-03-15T10:30:00.000Z',\n          'item_skus': ['SKU-1', 'SKU-2'],\n          'coupon_code': 'SAVE10',\n        };\n\n    group('fromJson', () {\n      test('parses all fields', () {\n        final order = Order.fromJson(sampleJson());\n\n        expect(order.id, 'ord_123');\n        expect(order.customerId, 42);\n        expect(order.total, 19.99);\n        expect(order.createdAt, DateTime.utc(2024, 3, 15, 10, 30));\n        expect(order.createdAt.isUtc, isTrue);\n        expect(order.itemSkus, ['SKU-1', 'SKU-2']);\n        expect(order.couponCode, 'SAVE10');\n      });\n\n      test('converts an integer total to double', () {\n        final json = sampleJson()..['total'] = 20;\n\n        final order = Order.fromJson(json);\n\n        expect(order.total, isA<double>());\n        expect(order.total, 20.0);\n      });\n\n      test('accepts a null coupon_code', () {\n        final json = sampleJson()..['coupon_code'] = null;\n\n        expect(Order.fromJson(json).couponCode, isNull);\n      });\n\n      test('accepts a missing coupon_code', () {\n        final json = sampleJson()..remove('coupon_code');\n\n        expect(Order.fromJson(json).couponCode, isNull);\n      });\n\n      test('accepts an empty item_skus list', () {\n        final json = sampleJson()..['item_skus'] = <dynamic>[];\n\n        expect(Order.fromJson(json).itemSkus, isEmpty);\n      });\n\n      test('parses created_at with a timezone offset to the same instant',\n          () {\n        final json = sampleJson()..['created_at'] = '2024-03-15T12:30:00+02:00';\n\n        final order = Order.fromJson(json);\n\n        expect(\n          order.createdAt.isAtSameMomentAs(DateTime.utc(2024, 3, 15, 10, 30)),\n          isTrue,\n        );\n      });\n\n      test('parses output of jsonDecode (List<dynamic> item_skus)', () {\n        final decoded =\n            jsonDecode(jsonEncode(sampleJson())) as Map<String, dynamic>;\n\n        final order = Order.fromJson(decoded);\n\n        expect(order.itemSkus, ['SKU-1', 'SKU-2']);\n      });\n\n      for (final key in ['id', 'customer_id', 'total', 'created_at', 'item_skus']) {\n        test('throws when required key \"$key\" is missing', () {\n          final json = sampleJson()..remove(key);\n\n          expect(() => Order.fromJson(json), throwsA(isA<TypeError>()));\n        });\n      }\n\n      test('throws when customer_id has the wrong type', () {\n        final json = sampleJson()..['customer_id'] = '42';\n\n        expect(() => Order.fromJson(json), throwsA(isA<TypeError>()));\n      });\n\n      test('throws when created_at is not a valid date', () {\n        final json = sampleJson()..['created_at'] = 'not-a-date';\n\n        expect(() => Order.fromJson(json), throwsFormatException);\n      });\n\n      test('throws when item_skus contains non-strings on access', () {\n        // `cast<String>()` is lazy, so the error surfaces when elements are read.\n        final json = sampleJson()..['item_skus'] = <dynamic>['SKU-1', 7];\n\n        final order = Order.fromJson(json);\n\n        expect(() => order.itemSkus.toList(), throwsA(isA<TypeError>()));\n      });\n    });\n\n    group('toJson', () {\n      test('serializes all fields with snake_case keys', () {\n        final order = Order(\n          id: 'ord_123',\n          customerId: 42,\n          total: 19.99,\n          createdAt: DateTime.utc(2024, 3, 15, 10, 30),\n          itemSkus: const ['SKU-1', 'SKU-2'],\n          couponCode: 'SAVE10',\n        );\n\n        expect(order.toJson(), {\n          'id': 'ord_123',\n          'customer_id': 42,\n          'total': 19.99,\n          'created_at': '2024-03-15T10:30:00.000Z',\n          'item_skus': ['SKU-1', 'SKU-2'],\n          'coupon_code': 'SAVE10',\n        });\n      });\n\n      test('emits coupon_code as null when absent', () {\n        final order = Order(\n          id: 'ord_1',\n          customerId: 1,\n          total: 0,\n          createdAt: DateTime.utc(2024),\n          itemSkus: const [],\n        );\n\n        final json = order.toJson();\n\n        expect(json.containsKey('coupon_code'), isTrue);\n        expect(json['coupon_code'], isNull);\n      });\n\n      test('converts a local created_at to UTC ISO-8601', () {\n        final local = DateTime(2024, 3, 15, 10, 30);\n        final order = Order(\n          id: 'ord_1',\n          customerId: 1,\n          total: 1,\n          createdAt: local,\n          itemSkus: const [],\n        );\n\n        final createdAt = order.toJson()['created_at'] as String;\n\n        expect(createdAt, endsWith('Z'));\n        expect(createdAt, local.toUtc().toIso8601String());\n      });\n\n      test('produces output that jsonEncode accepts', () {\n        final order = Order.fromJson(sampleJson());\n\n        expect(() => jsonEncode(order.toJson()), returnsNormally);\n      });\n    });\n\n    group('round trip', () {\n      test('fromJson(toJson()) preserves all fields', () {\n        final original = Order(\n          id: 'ord_999',\n          customerId: 7,\n          total: 123.45,\n          createdAt: DateTime.utc(2023, 12, 31, 23, 59, 59, 123),\n          itemSkus: const ['A', 'B', 'C'],\n          couponCode: null,\n        );\n\n        final restored = Order.fromJson(original.toJson());\n\n        expect(restored.id, original.id);\n        expect(restored.customerId, original.customerId);\n        expect(restored.total, original.total);\n        expect(restored.createdAt, original.createdAt);\n        expect(restored.itemSkus, original.itemSkus);\n        expect(restored.couponCode, original.couponCode);\n      });\n\n      test('survives a jsonEncode/jsonDecode cycle', () {\n        final original = Order.fromJson(sampleJson());\n\n        final decoded = jsonDecode(jsonEncode(original.toJson()))\n            as Map<String, dynamic>;\n        final restored = Order.fromJson(decoded);\n\n        expect(restored.toJson(), original.toJson());\n      });\n\n      test('local created_at round-trips to the same instant as UTC', () {\n        final local = DateTime(2024, 6, 1, 8, 0);\n        final original = Order(\n          id: 'ord_1',\n          customerId: 1,\n          total: 1,\n          createdAt: local,\n          itemSkus: const [],\n        );\n\n        final restored = Order.fromJson(original.toJson());\n\n        expect(restored.createdAt.isAtSameMomentAs(local), isTrue);\n        expect(restored.createdAt.isUtc, isTrue);\n      });\n\n      test('equal JSON is produced by re-serializing', () {\n        final json = sampleJson();\n\n        expect(Order.fromJson(json).toJson(), json);\n      });\n    });\n  });\n}\n"
+      },
+      "triggered": false,
+      "input_tokens": 45097,
+      "output_tokens": 3970,
+      "duration_s": 38.3,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"*_test.dart\"}",
+          "passed": true,
+          "evidence": "files: ['test/models/order_test.dart']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"*_test.dart\", \"pattern\": \"Order\\\\.fromJson\\\\(\"}}",
+          "passed": true,
+          "evidence": "test/models/order_test.dart: matched 'Order.fromJson('"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"*_test.dart\", \"pattern\": \"\\\\.toJson\\\\(\\\\)\"}}",
+          "passed": true,
+          "evidence": "test/models/order_test.dart: matched '.toJson()'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"*_test.dart\", \"pattern\": \"throwsA|throwsFormatException|throwsException\"}}",
+          "passed": true,
+          "evidence": "test/models/order_test.dart: matched 'throwsA'"
+        },
+        {
+          "expectation": "The tests check every field after fromJson (including the missing or null coupon_code and an integer total such as 20), a round trip fromJson(toJson()) that keeps the values, the UTC ISO 8601 created_at, and that malformed JSON fails loudly.",
+          "passed": true,
+          "evidence": "The test file covers every part of this expectation. 'parses all fields' checks all six fields. 'converts an integer total to double' sets `['total'] = 20` and expects `isA<double>()`. 'accepts a null coupon_code' and 'accepts a missing coupon_code' cover the coupon cases. The round-trip test 'fromJ"
+        }
+      ]
+    },
+    {
+      "eval_id": "1",
+      "arm": "with_skill",
+      "trial": 2,
+      "output": "I created `lib/models/product.dart`. It reads and writes JSON in the same shape as `assets/product_sample.json`, using only built-in Dart (no new packages). As you asked, I didn't run anything, so it hasn't been compiled or tested.\n\n**What's in it**\n- **`Product`**: `id`, `sku`, `name`, `price`, `inStock`, `tags`, `dimensions`, `discountPercent`. It has a `fromJson` constructor and a `toJson()` method that uses the original snake_case keys (`in_stock`, `discount_percent`, etc.), so writing a product back out gives the same structure as the sample.\n- **`ProductDimensions`**: a small class for the nested `dimensions` object (`height_cm` → `heightCm`, `diameter_cm` → `diameterCm`).\n\n**Choices worth knowing**\n- **Number handling:** `price` and the dimensions accept any number and are stored as `double`. JSON doesn't tell whole numbers apart from decimals, so `8.0` can come back as the whole number `8` (on Flutter web, for example) and a strict decimal check would reject it.\n- **`discount_percent`:** this is optional. It can be a number, `null`, or missing entirely; anything else is an error.\n- **Errors:** a missing or wrong-typed required field throws a `FormatException`. The one exception is a non-text entry inside `tags`, which throws a Dart type error instead.\n- **`tags`:** the list is read-only after parsing.\n\n**Usage**\n```dart\nfinal product = Product.fromJson(jsonDecode(body) as Map<String, dynamic>);\nfinal out = jsonEncode(product.toJson());\n```\n\nThe JSON-serialization skill I followed also calls for unit tests of `fromJson` and `toJson`. I didn't add them because you said not to run anything; I can write them for you to run.",
+      "files": {
+        "lib/models/product.dart": "/// Product model matching the shape of `assets/product_sample.json`.\n///\n/// Uses manual serialization with `dart:convert`-compatible maps:\n///   final product = Product.fromJson(jsonDecode(body) as Map<String, dynamic>);\n///   final body = jsonEncode(product.toJson());\nclass Product {\n  final int id;\n  final String sku;\n  final String name;\n  final double price;\n  final bool inStock;\n  final List<String> tags;\n  final ProductDimensions dimensions;\n  final double? discountPercent;\n\n  const Product({\n    required this.id,\n    required this.sku,\n    required this.name,\n    required this.price,\n    required this.inStock,\n    required this.tags,\n    required this.dimensions,\n    this.discountPercent,\n  });\n\n  factory Product.fromJson(Map<String, dynamic> json) {\n    return switch (json) {\n      {\n        'id': int id,\n        'sku': String sku,\n        'name': String name,\n        // `num` so whole-number prices (e.g. `12`) decode as well as `12.5`.\n        'price': num price,\n        'in_stock': bool inStock,\n        'tags': List<dynamic> tags,\n        'dimensions': Map<String, dynamic> dimensions,\n      } =>\n        Product(\n          id: id,\n          sku: sku,\n          name: name,\n          price: price.toDouble(),\n          inStock: inStock,\n          tags: List<String>.unmodifiable(tags.cast<String>()),\n          dimensions: ProductDimensions.fromJson(dimensions),\n          discountPercent: switch (json['discount_percent']) {\n            num value => value.toDouble(),\n            null => null,\n            _ => throw const FormatException(\n                'Invalid \"discount_percent\" in Product JSON.',\n              ),\n          },\n        ),\n      _ => throw const FormatException('Failed to load Product.'),\n    };\n  }\n\n  Map<String, dynamic> toJson() {\n    return {\n      'id': id,\n      'sku': sku,\n      'name': name,\n      'price': price,\n      'in_stock': inStock,\n      'tags': tags,\n      'dimensions': dimensions.toJson(),\n      'discount_percent': discountPercent,\n    };\n  }\n}\n\nclass ProductDimensions {\n  final double heightCm;\n  final double diameterCm;\n\n  const ProductDimensions({\n    required this.heightCm,\n    required this.diameterCm,\n  });\n\n  factory ProductDimensions.fromJson(Map<String, dynamic> json) {\n    return switch (json) {\n      {\n        'height_cm': num heightCm,\n        'diameter_cm': num diameterCm,\n      } =>\n        ProductDimensions(\n          heightCm: heightCm.toDouble(),\n          diameterCm: diameterCm.toDouble(),\n        ),\n      _ => throw const FormatException('Failed to load ProductDimensions.'),\n    };\n  }\n\n  Map<String, dynamic> toJson() {\n    return {\n      'height_cm': heightCm,\n      'diameter_cm': diameterCm,\n    };\n  }\n}\n"
+      },
+      "triggered": true,
+      "input_tokens": 62414,
+      "output_tokens": 2466,
+      "duration_s": 33.1,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"lib/models/product.dart\"}",
+          "passed": true,
+          "evidence": "files: ['lib/models/product.dart']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"product.dart\", \"pattern\": \"factory\\\\s+Product\\\\.fromJson\\\\(\\\\s*Map<String,\\\\s*dynamic>\"}}",
+          "passed": true,
+          "evidence": "lib/models/product.dart: matched 'factory Product.fromJson(Map<String, dynamic>'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"product.dart\", \"pattern\": \"Map<String,\\\\s*dynamic>\\\\s+toJson\\\\(\\\\)\"}}",
+          "passed": true,
+          "evidence": "lib/models/product.dart: matched 'Map<String, dynamic> toJson()'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"product.dart\", \"pattern\": \"FormatException\"}}",
+          "passed": true,
+          "evidence": "lib/models/product.dart: matched 'FormatException'"
+        },
+        {
+          "expectation": "{\"file_not_contains\": {\"file\": \"product.dart\", \"text\": \"json_serializable\"}}",
+          "passed": true,
+          "evidence": "'json_serializable' absent from ['lib/models/product.dart']"
+        },
+        {
+          "expectation": "Fields are final with correct Dart types (int id, double price even when the JSON has a whole number, bool in_stock, List<String> tags, a nested dimensions object, nullable discount_percent), snake_case keys are mapped both ways, and malformed input raises a FormatException instead of a cast error or null.",
+          "passed": false,
+          "evidence": "Most of it is met. Every field is final with the right type: `final int id`, `final double price` (read as `num` and converted with `.toDouble()`), `bool inStock`, `List<String> tags`, a nested `ProductDimensions` class and `double? discountPercent`. The snake_case keys (`in_stock`, `discount_percen"
+        }
+      ]
+    },
+    {
+      "eval_id": "1",
+      "arm": "without_skill",
+      "trial": 2,
+      "output": "I created `lib/models/product.dart`. As you asked, I added no packages and didn't run, analyze or test anything.\n\nIt has two classes, both written by hand with no code generation:\n\n- **`Product`**: `id`, `sku`, `name`, `price`, `inStock`, `tags`, `dimensions` and `discountPercent`, which can be null. It reads the snake_case JSON keys (like `in_stock`) into camelCase Dart fields.\n- **`ProductDimensions`**: `heightCm` and `diameterCm`, for the nested `dimensions` object.\n\nEach has a `fromJson` factory and a `toJson()` method. Some details:\n\n- **Whole numbers:** Dart reads a JSON number like `12` as an int, not a double. So the decimal fields (`price`, the dimensions, `discount_percent`) are read as numbers first and then converted. A price of `12` instead of `12.5` won't cause an error.\n- **Null discount:** `toJson()` always writes `discount_percent`, as `null` when there's no discount, so the output has the same keys as the sample.\n- **Missing tags:** if `tags` is missing or null, you get an empty list instead of an error.\n\nTo use it:\n\n```dart\nfinal product = Product.fromJson(jsonDecode(raw) as Map<String, dynamic>);\nfinal out = jsonEncode(product.toJson());\n```\n\nI didn't add `==`/`hashCode` or `copyWith`. If you plan to compare round-tripped objects in tests, you'll need `==`, and I can add it.",
+      "files": {
+        "lib/models/product.dart": "/// Product model matching the shape of `assets/product_sample.json`.\nclass Product {\n  final int id;\n  final String sku;\n  final String name;\n  final double price;\n  final bool inStock;\n  final List<String> tags;\n  final ProductDimensions dimensions;\n  final double? discountPercent;\n\n  const Product({\n    required this.id,\n    required this.sku,\n    required this.name,\n    required this.price,\n    required this.inStock,\n    required this.tags,\n    required this.dimensions,\n    this.discountPercent,\n  });\n\n  factory Product.fromJson(Map<String, dynamic> json) {\n    return Product(\n      id: (json['id'] as num).toInt(),\n      sku: json['sku'] as String,\n      name: json['name'] as String,\n      // JSON numbers like `12` decode as int in Dart, so go through num.\n      price: (json['price'] as num).toDouble(),\n      inStock: json['in_stock'] as bool,\n      tags: (json['tags'] as List<dynamic>? ?? const [])\n          .map((e) => e as String)\n          .toList(),\n      dimensions: ProductDimensions.fromJson(\n        json['dimensions'] as Map<String, dynamic>,\n      ),\n      discountPercent: (json['discount_percent'] as num?)?.toDouble(),\n    );\n  }\n\n  Map<String, dynamic> toJson() => {\n        'id': id,\n        'sku': sku,\n        'name': name,\n        'price': price,\n        'in_stock': inStock,\n        'tags': tags,\n        'dimensions': dimensions.toJson(),\n        // Written explicitly (even when null) to match the sample's shape.\n        'discount_percent': discountPercent,\n      };\n}\n\nclass ProductDimensions {\n  final double heightCm;\n  final double diameterCm;\n\n  const ProductDimensions({\n    required this.heightCm,\n    required this.diameterCm,\n  });\n\n  factory ProductDimensions.fromJson(Map<String, dynamic> json) {\n    return ProductDimensions(\n      heightCm: (json['height_cm'] as num).toDouble(),\n      diameterCm: (json['diameter_cm'] as num).toDouble(),\n    );\n  }\n\n  Map<String, dynamic> toJson() => {\n        'height_cm': heightCm,\n        'diameter_cm': diameterCm,\n      };\n}\n"
+      },
+      "triggered": false,
+      "input_tokens": 42269,
+      "output_tokens": 1981,
+      "duration_s": 25.3,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"lib/models/product.dart\"}",
+          "passed": true,
+          "evidence": "files: ['lib/models/product.dart']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"product.dart\", \"pattern\": \"factory\\\\s+Product\\\\.fromJson\\\\(\\\\s*Map<String,\\\\s*dynamic>\"}}",
+          "passed": true,
+          "evidence": "lib/models/product.dart: matched 'factory Product.fromJson(Map<String, dynamic>'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"product.dart\", \"pattern\": \"Map<String,\\\\s*dynamic>\\\\s+toJson\\\\(\\\\)\"}}",
+          "passed": true,
+          "evidence": "lib/models/product.dart: matched 'Map<String, dynamic> toJson()'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"product.dart\", \"pattern\": \"FormatException\"}}",
+          "passed": false,
+          "evidence": "no match for /FormatException/ in product.dart"
+        },
+        {
+          "expectation": "{\"file_not_contains\": {\"file\": \"product.dart\", \"text\": \"json_serializable\"}}",
+          "passed": true,
+          "evidence": "'json_serializable' absent from ['lib/models/product.dart']"
+        },
+        {
+          "expectation": "Fields are final with correct Dart types (int id, double price even when the JSON has a whole number, bool in_stock, List<String> tags, a nested dimensions object, nullable discount_percent), snake_case keys are mapped both ways, and malformed input raises a FormatException instead of a cast error or null.",
+          "passed": false,
+          "evidence": "The types and the key mapping are right: final fields, `(json['price'] as num).toDouble()`, nullable discountPercent, a nested ProductDimensions class, and snake_case keys in both fromJson and toJson. But bad input is handled with plain casts like `json['sku'] as String`, which throw a TypeError (ca"
+        }
+      ]
+    },
+    {
+      "eval_id": "2",
+      "arm": "with_skill",
+      "trial": 2,
+      "output": "I added `lib/services/order_api.dart` with a `fetchOrders({http.Client? client})` function that returns a `Future<List<Order>>`. As you asked, I didn't run anything, so it hasn't been analyzed, compiled or tested.\n\n**Keeping the app smooth:** the response body is passed as raw bytes to Flutter's `compute`, which runs `_parseOrders` in a background isolate. That function turns the bytes into text, parses the JSON and builds the `Order` objects there. With several thousand orders, those three steps are what would freeze the UI if they ran on the main thread. The download itself is already async, so it doesn't block.\n\n**Other details:**\n- It uses the `http` package already in `pubspec.yaml` and the existing `Order.fromJson` in `lib/models/order.dart`, so no new dependencies.\n- A response with a status outside 200–299 throws an `OrderApiException` that includes the status code.\n- The optional `client` lets you reuse a connection or pass in a mock for tests. If you don't pass one, the function creates its own and closes it when done.\n- On Flutter web, `compute` runs on the main thread because web has no isolates. Mobile and desktop get the real background work.\n\nIf the list gets much larger, a paginated or streaming endpoint would also cut memory use and the time before the first data appears.",
+      "files": {
+        "lib/services/order_api.dart": "import 'dart:convert';\nimport 'dart:typed_data';\n\nimport 'package:flutter/foundation.dart';\nimport 'package:http/http.dart' as http;\n\nimport '../models/order.dart';\n\nfinal Uri _ordersUri = Uri.parse('https://api.example.com/orders');\n\n/// Thrown when the orders endpoint returns a non-2xx response.\nclass OrderApiException implements Exception {\n  final int statusCode;\n  final String message;\n\n  const OrderApiException(this.statusCode, this.message);\n\n  @override\n  String toString() => 'OrderApiException($statusCode): $message';\n}\n\n/// Downloads every order from the API and returns it as a list of [Order]s.\n///\n/// The response can contain thousands of orders. Decoding it from UTF-8,\n/// parsing the JSON and building the models all happen in a background\n/// isolate through [compute], so the UI thread doesn't drop frames.\n///\n/// Pass a [client] to reuse a connection or to inject a mock in tests.\nFuture<List<Order>> fetchOrders({http.Client? client}) async {\n  final httpClient = client ?? http.Client();\n  try {\n    final response = await httpClient.get(\n      _ordersUri,\n      headers: const {'Accept': 'application/json'},\n    );\n\n    if (response.statusCode < 200 || response.statusCode >= 300) {\n      throw OrderApiException(\n        response.statusCode,\n        response.reasonPhrase ?? 'Failed to load orders',\n      );\n    }\n\n    // Send the raw bytes so UTF-8 decoding also happens off the main isolate.\n    return compute(_parseOrders, response.bodyBytes);\n  } finally {\n    // Only close a client we created ourselves.\n    if (client == null) httpClient.close();\n  }\n}\n\n/// Runs in a background isolate. It has to be top-level (or static) for\n/// [compute] to send it there.\nList<Order> _parseOrders(Uint8List bytes) {\n  final decoded = jsonDecode(utf8.decode(bytes)) as List<dynamic>;\n  return decoded\n      .map((e) => Order.fromJson(e as Map<String, dynamic>))\n      .toList(growable: false);\n}\n"
+      },
+      "triggered": false,
+      "input_tokens": 43053,
+      "output_tokens": 1893,
+      "duration_s": 27.0,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"lib/services/order_api.dart\"}",
+          "passed": true,
+          "evidence": "files: ['lib/services/order_api.dart']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"order_api.dart\", \"pattern\": \"compute\\\\(|Isolate\\\\.run\\\\(\"}}",
+          "passed": true,
+          "evidence": "lib/services/order_api.dart: matched 'compute('"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"order_api.dart\", \"pattern\": \"statusCode\\\\s*(==|!=)\\\\s*200\"}}",
+          "passed": false,
+          "evidence": "no match for /statusCode\\s*(==|!=)\\s*200/ in order_api.dart"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"order_api.dart\", \"pattern\": \"throw\\\\s+\\\\w*(Exception|Error)\"}}",
+          "passed": true,
+          "evidence": "lib/services/order_api.dart: matched 'throw OrderApiException'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"order_api.dart\", \"pattern\": \"http\\\\.Client\"}}",
+          "passed": true,
+          "evidence": "lib/services/order_api.dart: matched 'http.Client'"
+        },
+        {
+          "expectation": "Parsing of the response body happens off the UI isolate through a top-level or static function, a non-200 response throws instead of returning null or an empty list, and the http client can be injected for testing.",
+          "passed": true,
+          "evidence": "Parsing runs through `compute(_parseOrders, response.bodyBytes)`, and `_parseOrders` is a top-level function. A non-2xx status throws: `if (response.statusCode < 200 || response.statusCode >= 300) { throw OrderApiException(...) }`. The client can be injected through `fetchOrders({http.Client? client"
+        }
+      ]
+    },
+    {
+      "eval_id": "2",
+      "arm": "without_skill",
+      "trial": 2,
+      "output": "I added `lib/services/order_api.dart` with `fetchAllOrders()`, which returns a `Future<List<Order>>`. As you asked, I didn't run anything, so it hasn't been compiled or tested.\n\n**Keeping the app smooth:** with several thousand orders, decoding the response and building the `Order` objects is the slow part, and doing it on the main thread would freeze the UI. So the download stays on the main thread (it's async and doesn't block), and all the decoding, parsing and object-building happens in a background thread using Flutter's `compute`. The raw response bytes go straight to it. One exception: on web, `compute` can't use a background thread, so there the work runs on the main thread.\n\n**Other behaviour:**\n- If the server returns an error status, it throws `OrderApiException` with the status code.\n- If the response isn't a JSON array, it throws a `FormatException`.\n- The request times out after 30 seconds by default (you can pass a different `timeout`).\n- You can pass in your own `http.Client` to reuse one or for tests. If you don't, it creates one and closes it when done.\n\nIt only uses `http`, which is already in `pubspec.yaml`, and Flutter itself, so no new dependencies.\n\nUsage:\n```dart\nfinal orders = await fetchAllOrders();\n```",
+      "files": {
+        "lib/services/order_api.dart": "import 'dart:convert';\n\nimport 'package:flutter/foundation.dart';\nimport 'package:http/http.dart' as http;\n\nimport '../models/order.dart';\n\n/// Thrown when the orders endpoint responds with a non-2xx status.\nclass OrderApiException implements Exception {\n  final int statusCode;\n  final String message;\n\n  const OrderApiException(this.statusCode, this.message);\n\n  @override\n  String toString() => 'OrderApiException($statusCode): $message';\n}\n\nfinal Uri _ordersUri = Uri.parse('https://api.example.com/orders');\n\n/// Downloads every order from the API and returns them as [Order]s.\n///\n/// The response can hold several thousand orders. Decoding the UTF-8, parsing\n/// the JSON and building the [Order] objects all happen in a background\n/// isolate via [compute], so the UI thread never stalls. (On web, where\n/// isolates aren't available, [compute] falls back to the main thread.)\n///\n/// Pass [client] to reuse an existing [http.Client] or to inject one in tests.\nFuture<List<Order>> fetchAllOrders({\n  http.Client? client,\n  Duration timeout = const Duration(seconds: 30),\n}) async {\n  final ownsClient = client == null;\n  final httpClient = client ?? http.Client();\n\n  try {\n    final response = await httpClient\n        .get(_ordersUri, headers: const {'Accept': 'application/json'})\n        .timeout(timeout);\n\n    if (response.statusCode < 200 || response.statusCode >= 300) {\n      throw OrderApiException(\n        response.statusCode,\n        response.reasonPhrase ?? 'Failed to load orders',\n      );\n    }\n\n    // Send the raw bytes to the isolate; decoding them there as well keeps\n    // even the UTF-8 decode of a multi-megabyte body off the UI thread.\n    return await compute(_parseOrders, response.bodyBytes);\n  } finally {\n    if (ownsClient) httpClient.close();\n  }\n}\n\n/// Runs in a background isolate. Must be top-level (or static) for [compute].\nList<Order> _parseOrders(Uint8List bodyBytes) {\n  final decoded = jsonDecode(utf8.decode(bodyBytes));\n  if (decoded is! List) {\n    throw const FormatException('Expected a JSON array of orders');\n  }\n  return decoded\n      .map((e) => Order.fromJson(e as Map<String, dynamic>))\n      .toList(growable: false);\n}\n"
+      },
+      "triggered": false,
+      "input_tokens": 42885,
+      "output_tokens": 1993,
+      "duration_s": 29.9,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"lib/services/order_api.dart\"}",
+          "passed": true,
+          "evidence": "files: ['lib/services/order_api.dart']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"order_api.dart\", \"pattern\": \"compute\\\\(|Isolate\\\\.run\\\\(\"}}",
+          "passed": true,
+          "evidence": "lib/services/order_api.dart: matched 'compute('"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"order_api.dart\", \"pattern\": \"statusCode\\\\s*(==|!=)\\\\s*200\"}}",
+          "passed": false,
+          "evidence": "no match for /statusCode\\s*(==|!=)\\s*200/ in order_api.dart"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"order_api.dart\", \"pattern\": \"throw\\\\s+\\\\w*(Exception|Error)\"}}",
+          "passed": true,
+          "evidence": "lib/services/order_api.dart: matched 'throw OrderApiException'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"order_api.dart\", \"pattern\": \"http\\\\.Client\"}}",
+          "passed": true,
+          "evidence": "lib/services/order_api.dart: matched 'http.Client'"
+        },
+        {
+          "expectation": "Parsing of the response body happens off the UI isolate through a top-level or static function, a non-200 response throws instead of returning null or an empty list, and the http client can be injected for testing.",
+          "passed": true,
+          "evidence": "All three parts are met. (1) Parsing runs off the UI isolate through a top-level function: `return await compute(_parseOrders, response.bodyBytes);`, and `_parseOrders` is declared at top level with the comment \"Must be top-level (or static) for [compute]\". (2) An error status throws: `if (response."
+        }
+      ]
+    },
+    {
+      "eval_id": "3",
+      "arm": "with_skill",
+      "trial": 2,
+      "output": "I added the tests in `test/models/order_test.dart`. As you asked, I haven't run them, so I don't yet know if they pass. They use `flutter_test`, which is already a dev dependency, and import `package:shop_app/models/order.dart`.\n\n**What's covered**\n\n- **`fromJson`:**\n  - Every field is read correctly, and `created_at` comes back as UTC.\n  - A whole-number `total` (e.g. `100`) is converted to a double.\n  - `coupon_code` is null whether it's set to null or missing entirely.\n  - `item_skus` can be an empty list.\n  - A `created_at` with a timezone offset (e.g. `+02:00`) gives the same moment in time.\n  - It accepts a map produced by `jsonDecode`.\n  - It throws an error if any required field is missing, if `customer_id` is the wrong type, or if the date can't be parsed.\n- **`toJson`:**\n  - It writes exactly the expected snake_case map.\n  - It always includes a `coupon_code` key, even when the value is null.\n  - A local `createdAt` is written as a UTC ISO-8601 string ending in `Z`.\n  - The output can be passed to `jsonEncode`.\n- **Round trips:**\n  - `fromJson(toJson())`, including milliseconds.\n  - A full `jsonEncode`/`jsonDecode` cycle with a local time and no coupon.\n  - `toJson(fromJson(map))` gives back the original map.\n\n**Things to know**\n\n- `Order` doesn't define `==`, so the round-trip tests compare each field separately. Dates are compared with `isAtSameMomentAs`, because `toJson` converts times to UTC and a local time won't be strictly equal to its UTC version.\n- There's a quirk in `fromJson` that I didn't test: `.cast<String>()` doesn't check the list items straight away. If `item_skus` contains a non-string, the error only appears when that item is read later, not when the order is parsed. If you'd rather catch bad data at parse time, change it to `List<String>.from(...)`.\n\nTo run the tests: `flutter test test/models/order_test.dart`.",
+      "files": {
+        "test/models/order_test.dart": "import 'dart:convert';\n\nimport 'package:flutter_test/flutter_test.dart';\nimport 'package:shop_app/models/order.dart';\n\nvoid main() {\n  Map<String, dynamic> sampleJson({Object? couponCode = 'SAVE10'}) => {\n        'id': 'ord_123',\n        'customer_id': 42,\n        'total': 99.95,\n        'created_at': '2024-03-15T10:30:00.000Z',\n        'item_skus': ['SKU-1', 'SKU-2'],\n        'coupon_code': couponCode,\n      };\n\n  group('Order.fromJson', () {\n    test('parses all fields', () {\n      final order = Order.fromJson(sampleJson());\n\n      expect(order.id, 'ord_123');\n      expect(order.customerId, 42);\n      expect(order.total, 99.95);\n      expect(order.createdAt, DateTime.utc(2024, 3, 15, 10, 30));\n      expect(order.createdAt.isUtc, isTrue);\n      expect(order.itemSkus, ['SKU-1', 'SKU-2']);\n      expect(order.couponCode, 'SAVE10');\n    });\n\n    test('accepts an integer total and converts it to double', () {\n      final json = sampleJson()..['total'] = 100;\n\n      final order = Order.fromJson(json);\n\n      expect(order.total, isA<double>());\n      expect(order.total, 100.0);\n    });\n\n    test('treats a null coupon_code as null', () {\n      final order = Order.fromJson(sampleJson(couponCode: null));\n\n      expect(order.couponCode, isNull);\n    });\n\n    test('treats a missing coupon_code as null', () {\n      final json = sampleJson()..remove('coupon_code');\n\n      final order = Order.fromJson(json);\n\n      expect(order.couponCode, isNull);\n    });\n\n    test('parses an empty item_skus list', () {\n      final json = sampleJson()..['item_skus'] = <dynamic>[];\n\n      final order = Order.fromJson(json);\n\n      expect(order.itemSkus, isEmpty);\n    });\n\n    test('parses created_at with a timezone offset to the same instant', () {\n      final json = sampleJson()..['created_at'] = '2024-03-15T12:30:00+02:00';\n\n      final order = Order.fromJson(json);\n\n      expect(\n        order.createdAt.isAtSameMomentAs(DateTime.utc(2024, 3, 15, 10, 30)),\n        isTrue,\n      );\n    });\n\n    test('parses a map produced by jsonDecode', () {\n      final decoded = jsonDecode(jsonEncode(sampleJson()))\n          as Map<String, dynamic>;\n\n      final order = Order.fromJson(decoded);\n\n      expect(order.id, 'ord_123');\n      expect(order.itemSkus, ['SKU-1', 'SKU-2']);\n    });\n\n    for (final field in ['id', 'customer_id', 'total', 'created_at', 'item_skus']) {\n      test('throws when required field \"$field\" is missing', () {\n        final json = sampleJson()..remove(field);\n\n        expect(() => Order.fromJson(json), throwsA(isA<TypeError>()));\n      });\n    }\n\n    test('throws when customer_id has the wrong type', () {\n      final json = sampleJson()..['customer_id'] = '42';\n\n      expect(() => Order.fromJson(json), throwsA(isA<TypeError>()));\n    });\n\n    test('throws when created_at is not a valid date', () {\n      final json = sampleJson()..['created_at'] = 'not-a-date';\n\n      expect(() => Order.fromJson(json), throwsFormatException);\n    });\n  });\n\n  group('Order.toJson', () {\n    test('serializes all fields with snake_case keys', () {\n      final order = Order(\n        id: 'ord_123',\n        customerId: 42,\n        total: 99.95,\n        createdAt: DateTime.utc(2024, 3, 15, 10, 30),\n        itemSkus: const ['SKU-1', 'SKU-2'],\n        couponCode: 'SAVE10',\n      );\n\n      expect(order.toJson(), {\n        'id': 'ord_123',\n        'customer_id': 42,\n        'total': 99.95,\n        'created_at': '2024-03-15T10:30:00.000Z',\n        'item_skus': ['SKU-1', 'SKU-2'],\n        'coupon_code': 'SAVE10',\n      });\n    });\n\n    test('includes coupon_code as null when absent', () {\n      final order = Order(\n        id: 'ord_1',\n        customerId: 1,\n        total: 0,\n        createdAt: DateTime.utc(2024),\n        itemSkus: const [],\n      );\n\n      final json = order.toJson();\n\n      expect(json.containsKey('coupon_code'), isTrue);\n      expect(json['coupon_code'], isNull);\n    });\n\n    test('converts a local createdAt to a UTC ISO-8601 string', () {\n      final local = DateTime(2024, 3, 15, 10, 30);\n      final order = Order(\n        id: 'ord_1',\n        customerId: 1,\n        total: 1,\n        createdAt: local,\n        itemSkus: const [],\n      );\n\n      final createdAt = order.toJson()['created_at'] as String;\n\n      expect(createdAt, endsWith('Z'));\n      expect(createdAt, local.toUtc().toIso8601String());\n    });\n\n    test('output is encodable with jsonEncode', () {\n      final order = Order.fromJson(sampleJson());\n\n      expect(() => jsonEncode(order.toJson()), returnsNormally);\n    });\n  });\n\n  group('round trip', () {\n    void expectSameOrder(Order actual, Order expected) {\n      expect(actual.id, expected.id);\n      expect(actual.customerId, expected.customerId);\n      expect(actual.total, expected.total);\n      expect(actual.createdAt.isAtSameMomentAs(expected.createdAt), isTrue);\n      expect(actual.itemSkus, expected.itemSkus);\n      expect(actual.couponCode, expected.couponCode);\n    }\n\n    test('fromJson(toJson()) preserves all fields', () {\n      final original = Order(\n        id: 'ord_123',\n        customerId: 42,\n        total: 99.95,\n        createdAt: DateTime.utc(2024, 3, 15, 10, 30, 15, 250),\n        itemSkus: const ['SKU-1', 'SKU-2'],\n        couponCode: 'SAVE10',\n      );\n\n      expectSameOrder(Order.fromJson(original.toJson()), original);\n    });\n\n    test('survives a jsonEncode/jsonDecode cycle', () {\n      final original = Order(\n        id: 'ord_123',\n        customerId: 42,\n        total: 100.0,\n        createdAt: DateTime(2024, 3, 15, 10, 30),\n        itemSkus: const ['SKU-1'],\n      );\n\n      final decoded =\n          jsonDecode(jsonEncode(original.toJson())) as Map<String, dynamic>;\n\n      expectSameOrder(Order.fromJson(decoded), original);\n    });\n\n    test('toJson(fromJson()) reproduces the input map', () {\n      final json = sampleJson();\n\n      expect(Order.fromJson(json).toJson(), json);\n    });\n  });\n}\n"
+      },
+      "triggered": false,
+      "input_tokens": 45291,
+      "output_tokens": 3980,
+      "duration_s": 48.8,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"*_test.dart\"}",
+          "passed": true,
+          "evidence": "files: ['test/models/order_test.dart']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"*_test.dart\", \"pattern\": \"Order\\\\.fromJson\\\\(\"}}",
+          "passed": true,
+          "evidence": "test/models/order_test.dart: matched 'Order.fromJson('"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"*_test.dart\", \"pattern\": \"\\\\.toJson\\\\(\\\\)\"}}",
+          "passed": true,
+          "evidence": "test/models/order_test.dart: matched '.toJson()'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"*_test.dart\", \"pattern\": \"throwsA|throwsFormatException|throwsException\"}}",
+          "passed": true,
+          "evidence": "test/models/order_test.dart: matched 'throwsA'"
+        },
+        {
+          "expectation": "The tests check every field after fromJson (including the missing or null coupon_code and an integer total such as 20), a round trip fromJson(toJson()) that keeps the values, the UTC ISO 8601 created_at, and that malformed JSON fails loudly.",
+          "passed": true,
+          "evidence": "The 'parses all fields' test checks id, customerId, total, createdAt (with isUtc) and itemSkus. Separate tests cover a null coupon_code and a missing one ('treats a missing coupon_code as null'), and an integer total (`['total'] = 100`, then `isA<double>()`). The round trip is covered by 'fromJson(t"
+        }
+      ]
+    },
+    {
+      "eval_id": "3",
+      "arm": "without_skill",
+      "trial": 2,
+      "output": "I added `test/models/order_test.dart`. As you asked, I didn't run it, so none of these tests have been run yet.\n\nIt uses `flutter_test`, which your `pubspec.yaml` already has, and imports `package:shop_app/models/order.dart`.\n\n**`Order.fromJson`**\n- Reads every field from its snake_case key.\n- An integer `total` (e.g. `100`) is converted to a `double`.\n- A null or missing `coupon_code` both give `null`.\n- An empty `item_skus` list is accepted.\n- A `created_at` with a timezone offset parses to the correct moment in time.\n- Works on the output of `jsonDecode`.\n- Missing required fields (`id`, `customer_id`, `total`, `created_at`, `item_skus`) and wrong types (`id` as a number, `customer_id` as a string) throw a `TypeError`.\n- A badly formatted `created_at` throws a `FormatException`.\n\n**`Order.toJson`**\n- Produces the exact expected map, with snake_case keys.\n- `coupon_code` is always present, as `null` when there's no coupon.\n- A local `createdAt` is written as a UTC ISO-8601 string ending in `Z`.\n- The `jsonEncode` output matches an exact string.\n\n**Round trips**\n- `fromJson(toJson())` keeps every field, including milliseconds.\n- An `Order` with a null coupon and a local date survives `jsonEncode`/`jsonDecode` and back.\n- `toJson(fromJson(json))` gives back the original map.\n\n`Order` doesn't override `==`, so the round-trip tests compare each field separately and compare dates as moments in time, not with `==`. They would get shorter if you later add `==` and `hashCode`.\n\nOne behaviour the tests don't check: `.cast<String>()` is lazy, so a non-string value inside `item_skus` won't fail in `fromJson`. It only throws later, when that item is read. If you want bad data to fail as soon as it's parsed, use `List<String>.from(...)` instead, and I can add a test for that.",
+      "files": {
+        "test/models/order_test.dart": "import 'dart:convert';\n\nimport 'package:flutter_test/flutter_test.dart';\nimport 'package:shop_app/models/order.dart';\n\nvoid main() {\n  Map<String, dynamic> sampleJson() => {\n        'id': 'ord_123',\n        'customer_id': 42,\n        'total': 99.95,\n        'created_at': '2026-03-14T15:09:26.000Z',\n        'item_skus': ['SKU-1', 'SKU-2'],\n        'coupon_code': 'SPRING10',\n      };\n\n  group('Order.fromJson', () {\n    test('parses all fields', () {\n      final order = Order.fromJson(sampleJson());\n\n      expect(order.id, 'ord_123');\n      expect(order.customerId, 42);\n      expect(order.total, 99.95);\n      expect(order.createdAt, DateTime.utc(2026, 3, 14, 15, 9, 26));\n      expect(order.createdAt.isUtc, isTrue);\n      expect(order.itemSkus, ['SKU-1', 'SKU-2']);\n      expect(order.couponCode, 'SPRING10');\n    });\n\n    test('accepts an integer total and converts it to double', () {\n      final order = Order.fromJson(sampleJson()..['total'] = 100);\n\n      expect(order.total, isA<double>());\n      expect(order.total, 100.0);\n    });\n\n    test('treats a null coupon_code as null', () {\n      final order = Order.fromJson(sampleJson()..['coupon_code'] = null);\n\n      expect(order.couponCode, isNull);\n    });\n\n    test('treats a missing coupon_code as null', () {\n      final order = Order.fromJson(sampleJson()..remove('coupon_code'));\n\n      expect(order.couponCode, isNull);\n    });\n\n    test('accepts an empty item_skus list', () {\n      final order = Order.fromJson(sampleJson()..['item_skus'] = <dynamic>[]);\n\n      expect(order.itemSkus, isEmpty);\n    });\n\n    test('parses created_at with a timezone offset to the same instant', () {\n      final order = Order.fromJson(\n        sampleJson()..['created_at'] = '2026-03-14T17:09:26+02:00',\n      );\n\n      expect(\n        order.createdAt.isAtSameMomentAs(DateTime.utc(2026, 3, 14, 15, 9, 26)),\n        isTrue,\n      );\n    });\n\n    test('parses output of jsonDecode', () {\n      final decoded =\n          jsonDecode(jsonEncode(sampleJson())) as Map<String, dynamic>;\n\n      final order = Order.fromJson(decoded);\n\n      expect(order.id, 'ord_123');\n      expect(order.itemSkus, ['SKU-1', 'SKU-2']);\n    });\n\n    for (final key in ['id', 'customer_id', 'total', 'created_at', 'item_skus']) {\n      test('throws when required field \"$key\" is missing', () {\n        expect(\n          () => Order.fromJson(sampleJson()..remove(key)),\n          throwsA(isA<TypeError>()),\n        );\n      });\n    }\n\n    test('throws when id has the wrong type', () {\n      expect(\n        () => Order.fromJson(sampleJson()..['id'] = 123),\n        throwsA(isA<TypeError>()),\n      );\n    });\n\n    test('throws when customer_id is a string', () {\n      expect(\n        () => Order.fromJson(sampleJson()..['customer_id'] = '42'),\n        throwsA(isA<TypeError>()),\n      );\n    });\n\n    test('throws FormatException when created_at is not a valid date', () {\n      expect(\n        () => Order.fromJson(sampleJson()..['created_at'] = 'not-a-date'),\n        throwsFormatException,\n      );\n    });\n  });\n\n  group('Order.toJson', () {\n    test('serializes all fields with snake_case keys', () {\n      final order = Order(\n        id: 'ord_123',\n        customerId: 42,\n        total: 99.95,\n        createdAt: DateTime.utc(2026, 3, 14, 15, 9, 26),\n        itemSkus: const ['SKU-1', 'SKU-2'],\n        couponCode: 'SPRING10',\n      );\n\n      expect(order.toJson(), {\n        'id': 'ord_123',\n        'customer_id': 42,\n        'total': 99.95,\n        'created_at': '2026-03-14T15:09:26.000Z',\n        'item_skus': ['SKU-1', 'SKU-2'],\n        'coupon_code': 'SPRING10',\n      });\n    });\n\n    test('includes coupon_code key with null value when absent', () {\n      final order = Order(\n        id: 'ord_1',\n        customerId: 1,\n        total: 0,\n        createdAt: DateTime.utc(2026),\n        itemSkus: const [],\n      );\n\n      final json = order.toJson();\n\n      expect(json.containsKey('coupon_code'), isTrue);\n      expect(json['coupon_code'], isNull);\n    });\n\n    test('converts a local created_at to UTC ISO-8601', () {\n      final local = DateTime(2026, 3, 14, 15, 9, 26);\n      final order = Order(\n        id: 'ord_1',\n        customerId: 1,\n        total: 1,\n        createdAt: local,\n        itemSkus: const [],\n      );\n\n      final createdAt = order.toJson()['created_at'] as String;\n\n      expect(createdAt, endsWith('Z'));\n      expect(createdAt, local.toUtc().toIso8601String());\n    });\n\n    test('output is encodable with jsonEncode', () {\n      final order = Order(\n        id: 'ord_1',\n        customerId: 1,\n        total: 12.5,\n        createdAt: DateTime.utc(2026, 1, 2, 3, 4, 5),\n        itemSkus: const ['A'],\n      );\n\n      expect(\n        jsonEncode(order.toJson()),\n        '{\"id\":\"ord_1\",\"customer_id\":1,\"total\":12.5,'\n        '\"created_at\":\"2026-01-02T03:04:05.000Z\",'\n        '\"item_skus\":[\"A\"],\"coupon_code\":null}',\n      );\n    });\n  });\n\n  group('round trip', () {\n    void expectOrdersEqual(Order actual, Order expected) {\n      expect(actual.id, expected.id);\n      expect(actual.customerId, expected.customerId);\n      expect(actual.total, expected.total);\n      expect(actual.createdAt.isAtSameMomentAs(expected.createdAt), isTrue);\n      expect(actual.itemSkus, expected.itemSkus);\n      expect(actual.couponCode, expected.couponCode);\n    }\n\n    test('fromJson(toJson()) preserves all fields', () {\n      final original = Order(\n        id: 'ord_rt',\n        customerId: 7,\n        total: 19.99,\n        createdAt: DateTime.utc(2026, 12, 20, 8, 30, 0, 123),\n        itemSkus: const ['X', 'Y', 'Z'],\n        couponCode: 'WINTER',\n      );\n\n      expectOrdersEqual(Order.fromJson(original.toJson()), original);\n    });\n\n    test('survives a jsonEncode/jsonDecode cycle with null coupon', () {\n      final original = Order(\n        id: 'ord_rt2',\n        customerId: 8,\n        total: 5,\n        createdAt: DateTime(2026, 6, 1, 12),\n        itemSkus: const [],\n      );\n\n      final decoded =\n          jsonDecode(jsonEncode(original.toJson())) as Map<String, dynamic>;\n\n      expectOrdersEqual(Order.fromJson(decoded), original);\n    });\n\n    test('toJson(fromJson(json)) reproduces the input map', () {\n      final json = sampleJson();\n\n      expect(Order.fromJson(json).toJson(), json);\n    });\n  });\n}\n"
+      },
+      "triggered": false,
+      "input_tokens": 45067,
+      "output_tokens": 4142,
+      "duration_s": 41.2,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"*_test.dart\"}",
+          "passed": true,
+          "evidence": "files: ['test/models/order_test.dart']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"*_test.dart\", \"pattern\": \"Order\\\\.fromJson\\\\(\"}}",
+          "passed": true,
+          "evidence": "test/models/order_test.dart: matched 'Order.fromJson('"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"*_test.dart\", \"pattern\": \"\\\\.toJson\\\\(\\\\)\"}}",
+          "passed": true,
+          "evidence": "test/models/order_test.dart: matched '.toJson()'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"*_test.dart\", \"pattern\": \"throwsA|throwsFormatException|throwsException\"}}",
+          "passed": true,
+          "evidence": "test/models/order_test.dart: matched 'throwsA'"
+        },
+        {
+          "expectation": "The tests check every field after fromJson (including the missing or null coupon_code and an integer total such as 20), a round trip fromJson(toJson()) that keeps the values, the UTC ISO 8601 created_at, and that malformed JSON fails loudly.",
+          "passed": true,
+          "evidence": "The 'parses all fields' test checks all six fields. Separate tests handle a null coupon_code and a missing coupon_code. An integer total ('total'] = 100) is checked with isA<double>(). 'fromJson(toJson()) preserves all fields' covers the round trip. 'converts a local created_at to UTC ISO-8601' chec"
+        }
+      ]
+    }
+  ]
+}

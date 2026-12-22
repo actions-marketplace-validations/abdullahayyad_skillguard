@@ -1,0 +1,22 @@
+// 1. Damage by location
+StormEvents
+| summarize TotalDamage = sum(DamageProperty) by StormSummary.Details.Location
+| order by TotalDamage desc
+
+// 2. Words used in narratives
+StormEvents
+| extend words = extract_all(@"[a-zA-Z]{4,}", EventNarrative)
+| mv-expand words
+| summarize count() by tostring(words)
+| top 20 by count_
+
+// 3. Running total of Texas floods per day
+StormEvents
+| where State == "TEXAS" and EventType == "Flood"
+| summarize Daily = count() by bin(StartTime, 1d)
+| extend Running = row_cumsum(Daily)
+
+// 4. Storms near taxi pickups (within 1 km)
+StormEvents
+| join kind=inner (nyc_taxi) on geo_distance_2points(BeginLon, BeginLat, pickup_longitude, pickup_latitude) < 1000
+| summarize count() by EventType

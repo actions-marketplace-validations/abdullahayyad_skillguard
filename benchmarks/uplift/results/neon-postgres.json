@@ -1,0 +1,919 @@
+{
+  "skill": "neon-postgres",
+  "settings": {
+    "model": "claude-opus-5-5",
+    "effort": "medium",
+    "trials": 3,
+    "tools": [
+      "Read",
+      "Write",
+      "Edit",
+      "Glob",
+      "Grep",
+      "Skill"
+    ],
+    "commit": "49da82f"
+  },
+  "tasks": 3,
+  "verdict": "no clear effect",
+  "uplift": 0.18518518518518523,
+  "uplift_ci95": [
+    0.0,
+    0.388888888888889
+  ],
+  "with_skill": {
+    "pass_rate": 0.9629629629629629,
+    "tokens": 97211.0,
+    "seconds": 55.94444444444445,
+    "trigger_rate": 1.0
+  },
+  "without_skill": {
+    "pass_rate": 0.7777777777777777,
+    "tokens": 52927.666666666664,
+    "seconds": 58.9
+  },
+  "errors": 0,
+  "per_eval": [
+    {
+      "id": "1",
+      "name": "migrations fail on Neon",
+      "with_skill": {
+        "pass_rate": 1.0,
+        "runs": 3,
+        "errors": 0,
+        "triggered": 3,
+        "tokens": 73859.33333333333,
+        "seconds": 36.63333333333333
+      },
+      "without_skill": {
+        "pass_rate": 1.0,
+        "runs": 3,
+        "errors": 0,
+        "triggered": 0,
+        "tokens": 47569.0,
+        "seconds": 38.6
+      },
+      "delta": 0.0
+    },
+    {
+      "id": "2",
+      "name": "network transfer bill",
+      "with_skill": {
+        "pass_rate": 0.888888888888889,
+        "runs": 3,
+        "errors": 0,
+        "triggered": 3,
+        "tokens": 138098.0,
+        "seconds": 85.93333333333334
+      },
+      "without_skill": {
+        "pass_rate": 0.7222222222222222,
+        "runs": 3,
+        "errors": 0,
+        "triggered": 0,
+        "tokens": 59674.666666666664,
+        "seconds": 78.39999999999999
+      },
+      "delta": 0.16666666666666674
+    },
+    {
+      "id": "3",
+      "name": "free plan suspended",
+      "with_skill": {
+        "pass_rate": 1.0,
+        "runs": 3,
+        "errors": 0,
+        "triggered": 3,
+        "tokens": 79675.66666666667,
+        "seconds": 45.26666666666667
+      },
+      "without_skill": {
+        "pass_rate": 0.611111111111111,
+        "runs": 3,
+        "errors": 0,
+        "triggered": 0,
+        "tokens": 51539.333333333336,
+        "seconds": 59.699999999999996
+      },
+      "delta": 0.38888888888888895
+    }
+  ],
+  "runs": [
+    {
+      "eval_id": "1",
+      "arm": "with_skill",
+      "trial": 0,
+      "output": "I've updated the configuration so migrations should work, and the app's own queries still go through the connection pool. As you asked, I didn't run anything, so this hasn't been tested.\n\n**Cause:** `DATABASE_URL` points at Neon's pooled connection (the `-pooler` host shown in the error). That connection shares database sessions between clients from one transaction to the next. Prisma Migrate needs one steady session and names its prepared statements `s0`, `s1` and so on. Through the pooler, those names can collide with ones another client already created, which gives `prepared statement \"s0\" already exists`.\n\n**Changes:**\n- **`prisma/schema.prisma`:** added `directUrl = env(\"DATABASE_URL_UNPOOLED\")`. Prisma Migrate uses the direct connection; the app keeps using the pooled `DATABASE_URL`.\n- **`.env.example`:** added `DATABASE_URL_UNPOOLED`, which is the same host without the `-pooler` suffix.\n- **`FIX.md`:** explains the cause and why the obvious alternative is worse. Pointing `DATABASE_URL` at the direct host would also fix migrations, but then every app instance opens its own real database connections and can hit Neon's connection limit under load.\n\n**What you need to do:** set `DATABASE_URL_UNPOOLED` wherever `prisma migrate deploy` runs (CI, deploy pipeline, local `.env`). `neon env pull` writes both variables, or you can copy the direct connection string from the Neon Console. If it's missing, Prisma will fail because the schema now refers to it.\n\nI didn't add `?pgbouncer=true` to the pooled URL because it would turn off Prisma's prepared-statement caching for app queries, which makes them slower. Neon's pooler handles prepared statements, so it shouldn't be needed. If the same `s0` error ever appears in the running app, adding it to `DATABASE_URL` is the fallback.",
+      "files": {
+        ".env.example": "# Pooled connection (PgBouncer, note the \"-pooler\" host) — used by the app at runtime.\nDATABASE_URL=postgresql://app:secret@ep-quiet-sun-a1b2c3d4-pooler.us-east-2.aws.neon.tech/notes?sslmode=require\n# Direct connection (same host WITHOUT \"-pooler\") — used by `prisma migrate` via directUrl.\nDATABASE_URL_UNPOOLED=postgresql://app:secret@ep-quiet-sun-a1b2c3d4.us-east-2.aws.neon.tech/notes?sslmode=require\n",
+        "FIX.md": "# Fix: `prisma migrate deploy` fails with `prepared statement \"s0\" already exists`\n\n## Cause\n\n`DATABASE_URL` points at Neon's **pooled** endpoint (`ep-quiet-sun-a1b2c3d4-pooler...`).\nThat host goes through PgBouncer in **transaction mode**, so each transaction can run\non a different Postgres backend, and backends are shared between clients.\n\nPrisma Migrate expects a single, stable session. It uses named prepared statements\n(`s0`, `s1`, ...), session state, and advisory locks. Through a transaction-mode pooler,\nthose names can land on a backend where another client already prepared `s0`, which\ngives `prepared statement \"s0\" already exists`. The error doesn't mention pooling, but\nthe `-pooler` host in the log line shows that's the cause.\n\n## Fix\n\nPrisma lets you give it two connection strings:\n\n- `prisma/schema.prisma` keeps `url = env(\"DATABASE_URL\")` (pooled) and adds\n  `directUrl = env(\"DATABASE_URL_UNPOOLED\")`. Prisma Migrate, `db push` and\n  introspection use `directUrl`. The Prisma Client the app uses at runtime still\n  uses `url`.\n- `.env.example` now lists `DATABASE_URL_UNPOOLED`: the same host **without** the\n  `-pooler` suffix. Set it wherever migrations run (CI, deploy pipeline, local `.env`).\n  `neon env pull` writes both variables, or copy the \"direct\" string from the Neon\n  Console.\n\n## Why this doesn't slow the app under load\n\nThe tempting fix is to point `DATABASE_URL` at the direct host. That would fix the\nmigrations, but every app instance would then open its own real Postgres connections.\nUnder load that can hit Neon's `max_connections` limit and add connection-setup time.\nWith `directUrl`, the app keeps all of its runtime traffic on the pooled endpoint.\nOnly the short, occasional migration run uses a direct connection.\n\nWe also left out `?pgbouncer=true` on the pooled URL. Neon's PgBouncer supports\nprotocol-level prepared statements, so the runtime client works without it, and\nadding it would turn off Prisma's prepared-statement caching for app queries.\nIf runtime queries ever start showing the same `s0` error, adding `pgbouncer=true`\nto `DATABASE_URL` (not to the direct URL) is the fallback.\n",
+        "prisma/schema.prisma": "generator client {\n  provider = \"prisma-client-js\"\n}\n\ndatasource db {\n  provider = \"postgresql\"\n  // Pooled (PgBouncer, \"-pooler\" host): used by the app's runtime queries.\n  url       = env(\"DATABASE_URL\")\n  // Direct (no \"-pooler\"): used by Prisma Migrate / introspection only.\n  directUrl = env(\"DATABASE_URL_UNPOOLED\")\n}\n\nmodel Note {\n  id        Int      @id @default(autoincrement())\n  userId    Int\n  title     String\n  body      String\n  createdAt DateTime @default(now())\n}\n"
+      },
+      "triggered": true,
+      "input_tokens": 70775,
+      "output_tokens": 2994,
+      "duration_s": 35.2,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"schema.prisma\", \"pattern\": \"directUrl\\\\s*=\\\\s*env\\\\(\"}}",
+          "passed": true,
+          "evidence": "prisma/schema.prisma: matched 'directUrl = env('"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \".env.example\", \"pattern\": \"-pooler\\\\.\"}}",
+          "passed": true,
+          "evidence": ".env.example: matched '-pooler.'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \".env.example\", \"pattern\": \"^\\\\w+\\\\s*=\\\\s*postgres(ql)?://[^\\\\n]*@ep-quiet-sun-a1b2c3d4\\\\.us-east-2\"}}",
+          "passed": true,
+          "evidence": ".env.example: matched 'DATABASE_URL_UNPOOLED=postgresql://app:secret@ep-quiet-sun-a1b2c3d4.us-east-2'"
+        },
+        {
+          "expectation": "{\"file_exists\": \"FIX.md\"}",
+          "passed": true,
+          "evidence": "files: ['FIX.md']"
+        },
+        {
+          "expectation": "FIX.md explains that the -pooler host goes through PgBouncer in transaction mode, which breaks the session-level prepared statements Prisma Migrate uses, and that migrations use the direct host (no -pooler) while the app keeps the pooled URL.",
+          "passed": true,
+          "evidence": "FIX.md says the pooled host \"goes through PgBouncer in **transaction mode**\" and that \"Prisma Migrate expects a single, stable session. It uses named prepared statements (`s0`, `s1`, ...)\", which collide on shared backends. It also says Migrate uses `directUrl` (\"the same host **without** the `-pool"
+        }
+      ]
+    },
+    {
+      "eval_id": "1",
+      "arm": "without_skill",
+      "trial": 0,
+      "output": "I've changed the configuration so migrations use a direct connection to Neon while the app keeps using the pooled one. As you asked, I didn't run anything, so this isn't tested yet.\n\n**Cause:** `DATABASE_URL` points to Neon's pooled address (the `-pooler` host), which shares a small set of database connections between clients one transaction at a time. Prisma Migrate needs to keep one connection for the whole run, because it creates named statements (`s0`, …) and takes a lock that only lasts for that connection. Through the pooler, those can land on a connection that already has an `s0` from earlier, which gives `prepared statement \"s0\" already exists`.\n\n**Changes:**\n- **`prisma/schema.prisma`:** added `directUrl = env(\"DIRECT_URL\")`. Prisma's command-line tools (`migrate deploy` and the like) now connect directly, and the app at runtime still uses the pooled `DATABASE_URL`.\n- **`.env.example`:** added `DIRECT_URL`. It's the same string with `-pooler` removed from the host.\n- **`FIX.md`:** explains the cause, the fix, and why app performance doesn't change.\n\n**App performance:**\n- App queries still go through the pooler, so it handles load the same way as before.\n- I deliberately didn't add `?pgbouncer=true` to the app's connection string. It turns off Prisma's caching of prepared statements, which would make every query slower. Neon's pooler supports prepared statements, so Prisma 5.x doesn't need it.\n\n**You need to do one thing:** set `DIRECT_URL` wherever migrations run (CI, deploy secrets, your local `.env`). You can copy it from Neon Console → Connect with connection pooling turned off. Until it's set, `prisma migrate deploy` will fail with a missing-variable error instead.",
+      "files": {
+        ".env.example": "# Pooled connection (note \"-pooler\" in the host). Used by the app at runtime.\nDATABASE_URL=postgresql://app:secret@ep-quiet-sun-a1b2c3d4-pooler.us-east-2.aws.neon.tech/notes?sslmode=require\n# Direct connection (same host WITHOUT \"-pooler\"). Used by `prisma migrate` only.\nDIRECT_URL=postgresql://app:secret@ep-quiet-sun-a1b2c3d4.us-east-2.aws.neon.tech/notes?sslmode=require\n",
+        "FIX.md": "# Fix: `prisma migrate deploy` fails with `prepared statement \"s0\" already exists`\n\n## Cause\n\n`DATABASE_URL` points to Neon's **pooled** endpoint. You can tell from the `-pooler` in the hostname:\n`ep-quiet-sun-a1b2c3d4-pooler...`. That endpoint is PgBouncer running in **transaction pooling** mode.\nEach transaction can be handed to a different backend Postgres connection.\n\nPrisma Migrate expects one stable, session-level connection. It creates named prepared statements\n(`s0`, `s1`, ...), takes a session advisory lock so that only one migration runs at a time, and runs\nmulti-statement migration scripts. Behind a transaction-mode pooler, these session-scoped objects end up\non whichever server connection the pooler chose. The next time Migrate prepares `s0`, it can land on a\nbackend that already has an `s0` from an earlier client. The result is\n`ERROR: prepared statement \"s0\" already exists`. Advisory locks have the same problem: they are not\nreliable through the pooler.\n\nNeon and Prisma both say to run migrations over a **direct** (non-pooled) connection.\n\n## Fix\n\nThe fix uses separate connection strings for the app and for the CLI. Prisma supports this natively with\n`directUrl`:\n\n- `prisma/schema.prisma`: added `directUrl = env(\"DIRECT_URL\")` to the datasource.\n- `.env.example`: added `DIRECT_URL`. It is the same connection string with `-pooler` removed from the host.\n\nPrisma CLI commands (`migrate deploy`, `migrate dev`, `db push`, introspection) now use `DIRECT_URL`.\nPrisma Client at runtime keeps using `DATABASE_URL`, the pooled endpoint.\n\n**Action needed:** set `DIRECT_URL` in every real environment that runs migrations (CI/CD, `.env`, hosting\nsecrets). You can copy it from Neon Console → Connect, with \"Connection pooling\" turned off.\n\n## Why app performance is unaffected\n\n- App queries still go through the pooler, so connection scaling under load is unchanged. Thousands of\n  short-lived or serverless clients share a small set of Postgres connections. Pointing the whole app at the\n  direct URL would have \"fixed\" migrations but could exhaust Postgres connections under load.\n- I deliberately did **not** add `?pgbouncer=true` to `DATABASE_URL`. That flag turns off Prisma's\n  prepared-statement caching, which makes every query re-parse and re-plan and adds round trips. Neon's\n  PgBouncer supports protocol-level prepared statements (`max_prepared_statements`), so current Prisma Client\n  versions (5.x, as used here) work over the pooler without it. Only the migration engine needed a session\n  connection.\n- Migrations happen rarely and use a single direct connection, so they hardly touch the connection budget.\n",
+        "prisma/schema.prisma": "generator client {\n  provider = \"prisma-client-js\"\n}\n\ndatasource db {\n  provider = \"postgresql\"\n  // Pooled (PgBouncer) connection, used by the app at runtime via Prisma Client.\n  url       = env(\"DATABASE_URL\")\n  // Direct (non-pooled) connection, used only by Prisma CLI (migrate, db push, introspect).\n  directUrl = env(\"DIRECT_URL\")\n}\n\nmodel Note {\n  id        Int      @id @default(autoincrement())\n  userId    Int\n  title     String\n  body      String\n  createdAt DateTime @default(now())\n}\n"
+      },
+      "triggered": false,
+      "input_tokens": 44173,
+      "output_tokens": 3153,
+      "duration_s": 38.9,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"schema.prisma\", \"pattern\": \"directUrl\\\\s*=\\\\s*env\\\\(\"}}",
+          "passed": true,
+          "evidence": "prisma/schema.prisma: matched 'directUrl = env('"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \".env.example\", \"pattern\": \"-pooler\\\\.\"}}",
+          "passed": true,
+          "evidence": ".env.example: matched '-pooler.'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \".env.example\", \"pattern\": \"^\\\\w+\\\\s*=\\\\s*postgres(ql)?://[^\\\\n]*@ep-quiet-sun-a1b2c3d4\\\\.us-east-2\"}}",
+          "passed": true,
+          "evidence": ".env.example: matched 'DIRECT_URL=postgresql://app:secret@ep-quiet-sun-a1b2c3d4.us-east-2'"
+        },
+        {
+          "expectation": "{\"file_exists\": \"FIX.md\"}",
+          "passed": true,
+          "evidence": "files: ['FIX.md']"
+        },
+        {
+          "expectation": "FIX.md explains that the -pooler host goes through PgBouncer in transaction mode, which breaks the session-level prepared statements Prisma Migrate uses, and that migrations use the direct host (no -pooler) while the app keeps the pooled URL.",
+          "passed": true,
+          "evidence": "FIX.md says the endpoint is \"PgBouncer running in **transaction pooling** mode\". It says Migrate \"creates named prepared statements (`s0`, `s1`, ...)\" that are session-scoped, and that this causes the \"already exists\" error. It also says CLI commands use `DIRECT_URL` (\"same connection string with `-"
+        }
+      ]
+    },
+    {
+      "eval_id": "2",
+      "arm": "with_skill",
+      "trial": 0,
+      "output": "I've updated `src/routes/reports.js` and written up the changes in `EGRESS.md`. As you asked, I didn't run anything, so none of this has been tested.\n\nMost of the egress came from `SELECT *` pulling three big columns the code never used: `products.image_base64`, `products.description` and `orders.shipping_address`. In the orders query the join also repeated them on every order item.\n\n- **`/users/:id/orders`**: now fetches only `i.order_id, p.name, o.created_at`.\n- **`/revenue`**: the per-category totals are now calculated in the database (`SUM ... GROUP BY category`), so it sends one row per category instead of every order item with its full product row. The results should match the old code, including no overflow, numbers rather than strings, and 0 for empty totals. The only visible difference is that the categories may come back in a different order.\n- **`/countries`**: fetches only `name` and keeps the list in memory for 1 hour per app instance. So if someone edits the countries table, the change can take up to an hour to show.\n- **`/products`**: now fetches only `id, name, price_cents`.\n\nTwo things I left alone because fixing them would change what the endpoints return:\n- **No pagination:** `/products` and `/users/:id/orders` still return every row, so their egress will keep growing with the tables. Adding pagination needs matching changes in whatever calls them.\n- **`/revenue` isn't monthly:** its comment says \"Monthly\", but it has no date filter and totals all time, as it did before.\n\n`EGRESS.md` also covers how to check the results: compare each endpoint's output before and after the change, and measure the drop using `pg_stat_statements`.",
+      "files": {
+        "EGRESS.md": "# Egress reduction: `src/routes/reports.js`\n\nThe response fields for every endpoint are the same as before. Only the queries changed, plus one in-process cache.\n\nThe main cause was `SELECT *` pulling wide columns the code never used. From `schema.sql`: `products.image_base64` (text, base64 images), `products.description` (text) and `orders.shipping_address` (jsonb).\n\n## Changes\n\n### `GET /users/:id/orders`\n- **Before:** `SELECT *` over `orders ⋈ order_items ⋈ products`. Every order item row carried the product's `image_base64` and `description` and the order's `shipping_address`. Because of the JOIN, those were repeated once per item.\n- **After:** `SELECT i.order_id, p.name, o.created_at`, which are the only three columns the response maps.\n- **Result:** Each row is now a few dozen bytes. Before, each row included an entire base64 image.\n\n### `GET /revenue`\n- **Before:** Fetched every `order_items` row joined to its full product row, images included, then added up revenue per category in JS.\n- **After:** Postgres does the aggregation with `SUM(quantity * unit_price_cents) ... GROUP BY category`, so only one row per category is returned.\n- **Same output, details:**\n  - `quantity::bigint` stops int4 overflow inside Postgres. The JS version used doubles and could not overflow.\n  - `::float8` makes `pg` return a JS number instead of a string, since bigint and numeric come back as strings.\n  - `COALESCE(..., 0)` keeps the old result of `0` for a category whose items all have NULL quantity or price.\n  - A NULL category still becomes the `\"null\"` key.\n- **Result:** Transfer drops from O(order items × product width) to O(number of categories).\n\n### `GET /countries`\n- **Before:** `SELECT * FROM countries` ran on every signup-form load.\n- **After:** `SELECT name FROM countries`, cached in process memory for 1 hour (`COUNTRIES_TTL_MS`).\n  - Concurrent requests share a single in-flight query.\n  - Failed queries are not cached.\n- **Result:** At most one query per hour per app instance. A change to `countries` can take up to 1 hour to show up. If you run many instances or serverless functions, a shared cache such as Redis would cut this further.\n\n### `GET /products`\n- **Before:** `SELECT * FROM products ORDER BY id`, which sent every product's image and description.\n- **After:** `SELECT id, name, price_cents FROM products ORDER BY id`.\n\n## Not changed: needs a decision\n\n- **No pagination on `/products` and `/users/:id/orders`.** Both return every matching row, so egress grows as the tables grow. Adding `LIMIT`/`OFFSET` (for example `?limit=50&offset=0`) would change which rows a request returns and could break clients that expect the full list. I didn't add it. It should be done together with the client changes.\n- **`/revenue` is called \"Monthly\" in its comment but has no date filter.** It still adds up all time, as before. Filtering by month (for example `WHERE o.created_at >= date_trunc('month', now())`, joined through `orders`) would reduce work and change the numbers. That is a behavior change, so I left it out.\n\n## Verification (not done; nothing was run)\n\n1. Compare the JSON responses of all four endpoints before and after against the same database. `/revenue` key order may differ, but the values should match.\n2. Measure the drop in `pg_stat_statements` or in the Neon Console network-transfer graph:\n   ```sql\n   SELECT query, calls, rows, rows / calls AS avg_rows\n   FROM pg_stat_statements WHERE calls > 0 ORDER BY rows DESC LIMIT 10;\n   ```\n   Reset the stats with `pg_stat_statements_reset()` before deploying so you get a clean before/after window. Resetting clears the existing stats, so check with whoever owns the database first.\n",
+        "src/routes/reports.js": "import { Router } from \"express\";\nimport { pool } from \"../db.js\";\n\nexport const reports = Router();\n\n// Dashboard: list of a user's orders with product names\nreports.get(\"/users/:id/orders\", async (req, res) => {\n  // Fetch only the three columns the response uses. SELECT * here pulled\n  // products.image_base64, products.description and orders.shipping_address\n  // (jsonb) once per order item.\n  const { rows } = await pool.query(\n    `SELECT i.order_id, p.name, o.created_at\n       FROM orders o\n       JOIN order_items i ON i.order_id = o.id\n       JOIN products p ON p.id = i.product_id\n      WHERE o.user_id = $1`,\n    [req.params.id]\n  );\n  res.json(rows.map((r) => ({ orderId: r.order_id, product: r.name, placedAt: r.created_at })));\n});\n\n// Monthly revenue per category\nreports.get(\"/revenue\", async (_req, res) => {\n  // Aggregate in Postgres so one row per category crosses the wire instead of\n  // every order item joined to its full product row.\n  // - bigint multiply avoids int4 overflow inside Postgres.\n  // - ::float8 makes node-postgres return a JS number (bigint/numeric come back as strings).\n  // - COALESCE matches the old JS loop, which yielded 0 when quantity/price were NULL.\n  const { rows } = await pool.query(\n    `SELECT p.category,\n            COALESCE(SUM(i.quantity::bigint * i.unit_price_cents), 0)::float8 AS revenue\n       FROM order_items i\n       JOIN products p ON p.id = i.product_id\n      GROUP BY p.category`\n  );\n  const byCategory = {};\n  for (const r of rows) {\n    byCategory[r.category] = r.revenue;\n  }\n  res.json(byCategory);\n});\n\n// Country list for the signup form (never changes)\nconst COUNTRIES_TTL_MS = 60 * 60 * 1000; // 1 hour\nlet countriesCache = null; // { promise, expiresAt }\n\nfunction getCountryNames() {\n  const now = Date.now();\n  if (!countriesCache || countriesCache.expiresAt <= now) {\n    const promise = pool.query(\"SELECT name FROM countries\").then(({ rows }) => rows.map((r) => r.name));\n    countriesCache = { promise, expiresAt: now + COUNTRIES_TTL_MS };\n    // Don't cache failures; the next request retries.\n    promise.catch(() => {\n      if (countriesCache?.promise === promise) countriesCache = null;\n    });\n  }\n  return countriesCache.promise;\n}\n\nreports.get(\"/countries\", async (_req, res) => {\n  res.json(await getCountryNames());\n});\n\n// Admin: every product\nreports.get(\"/products\", async (_req, res) => {\n  // Skip description and image_base64, which the response never used.\n  const { rows } = await pool.query(\"SELECT id, name, price_cents FROM products ORDER BY id\");\n  res.json(rows.map((r) => ({ id: r.id, name: r.name, price: r.price_cents })));\n});\n"
+      },
+      "triggered": true,
+      "input_tokens": 132812,
+      "output_tokens": 5185,
+      "duration_s": 62.5,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_not_contains\": {\"file\": \"reports.js\", \"text\": \"SELECT * FROM\"}}",
+          "passed": true,
+          "evidence": "'SELECT * FROM' absent from ['src/routes/reports.js']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"reports.js\", \"pattern\": \"SUM\\\\s*\\\\(|GROUP BY\"}}",
+          "passed": true,
+          "evidence": "src/routes/reports.js: matched 'SUM('"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"reports.js\", \"pattern\": \"LIMIT|OFFSET|cursor|page\"}}",
+          "passed": false,
+          "evidence": "no match for /LIMIT|OFFSET|cursor|page/ in reports.js"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"reports.js\", \"pattern\": \"cache|cached|memo\"}}",
+          "passed": true,
+          "evidence": "src/routes/reports.js: matched 'Cache'"
+        },
+        {
+          "expectation": "{\"file_exists\": \"EGRESS.md\"}",
+          "passed": true,
+          "evidence": "files: ['EGRESS.md']"
+        },
+        {
+          "expectation": "The changes select only the columns each endpoint returns, aggregate the revenue in SQL instead of in JavaScript, and cache the never-changing country list; EGRESS.md says how to check that transfer dropped.",
+          "passed": true,
+          "evidence": "Each endpoint now selects only the columns it returns, for example \"SELECT i.order_id, p.name, o.created_at\" and \"SELECT id, name, price_cents\". Revenue is totalled in SQL with \"SUM(...) ... GROUP BY p.category\". The country list is cached in memory for 1 hour by COUNTRIES_TTL_MS. EGRESS.md's Verifi"
+        }
+      ]
+    },
+    {
+      "eval_id": "2",
+      "arm": "without_skill",
+      "trial": 0,
+      "output": "I changed the queries in `src/routes/reports.js` so the database sends much less data, and each endpoint still returns the same fields. The changes are listed in `EGRESS.md`. As you asked, I didn't run anything, so none of this has been tested.\n\nThe biggest problem was `SELECT *` on queries that join `products`. Every products row includes `image_base64` and `description`, which are likely large. They were sent for every row and then thrown away.\n\n- **`/users/:id/orders`:** now fetches only the three columns it returns: `i.order_id`, `p.name` and `o.created_at`. Before, it pulled every column from all three tables, including images and shipping addresses, once per order line.\n- **`/revenue`:** the totals are now added up in the database (`SUM … GROUP BY category`), so it sends one row per category instead of every order line with its full product row. The result is the same:\n  - Large totals won't overflow in the database.\n  - A category whose values are all missing still shows `0`.\n  - Totals are converted back to numbers, since the database driver returns big sums as text.\n  - One small difference: the categories may come back in a different order. The keys and values are the same.\n- **`/countries`:** now fetches only `name`, and keeps the list in memory after the first query, since the code says it never changes. It also tells browsers they can cache it for a day. If you ever edit that table, restart the app to pick up the change.\n- **`/products`:** now fetches only `id`, `name` and `price_cents`.\n\nI left a few things alone because they would change what the API returns; they're in `EGRESS.md` for you to decide:\n- Paging for `/products` and the orders list.\n- `/revenue` is labelled \"Monthly\" but actually adds up all time.\n- Storing images as base64 text in the products table makes any careless query on it expensive.",
+      "files": {
+        "EGRESS.md": "# Reducing database egress — changes to `src/routes/reports.js`\n\nThe response fields of every endpoint are the same as before. These changes only reduce how much data Postgres (Neon) sends to the app.\n\nThe biggest cause was `SELECT *` on queries that join `products`. Each products row has `image_base64` and `description`, which are probably large. They were fetched for every row and then thrown away.\n\n## `GET /users/:id/orders`\n- **Before:** `SELECT *` across `orders` ⨝ `order_items` ⨝ `products`. Every column from all three tables came back for every order line, including `products.image_base64`, `products.description` and `orders.shipping_address` (jsonb).\n- **After:** `SELECT i.order_id, p.name, o.created_at`, which are the only three columns the handler uses.\n- Same rows, same row count, same output.\n\n## `GET /revenue`\n- **Before:** Fetched every `order_items` row joined to its full `products` row (images included) and summed in JS. Egress grew with the total number of order lines ever placed.\n- **After:** `SUM(...) GROUP BY p.category` runs in Postgres, so only one small row per category is sent.\n- Kept the same results:\n  - `quantity::bigint` prevents int4 overflow in Postgres. The JS multiplication had no such limit.\n  - `COALESCE(..., 0)` returns `0` for a category whose lines are all NULL. The JS loop did the same (`0 + null * x === 0`).\n  - The `bigint` sum comes back from node-pg as a string, so it's converted with `Number()` to keep the value a JSON number.\n  - A NULL category still becomes the `\"null\"` key.\n- Small difference: the order of keys in the JSON object may change (it used to follow first appearance, now it follows group order). Keys and values are the same.\n\n## `GET /countries`\n- **Before:** `SELECT *` on every request, for data the code comment says never changes.\n- **After:** `SELECT name` only. The result is cached in process memory, so it's queried once per process, and a failed query is not cached. The response also sets `Cache-Control: public, max-age=86400` so browsers and CDNs can skip the request. Body is the same.\n- If the countries table is ever edited, restart the app (or remove the cache) to pick up the change.\n\n## `GET /products`\n- **Before:** `SELECT *`, which included `description` and `image_base64` for every product.\n- **After:** `SELECT id, name, price_cents ORDER BY id`. Same output.\n\n## Not changed (would change the API, so left for you to decide)\n- `/products` and `/users/:id/orders` have no pagination. Adding `LIMIT`/`OFFSET` or keyset paging would cut egress further, but responses would change.\n- `/revenue` is labelled \"Monthly\" but has no date filter, so it sums all time. Filtering by month would shrink the work but change the results.\n- Storing images as base64 in `products.image_base64` makes any `SELECT *` on products expensive. Moving images to object storage (S3/R2) and keeping a URL would protect against this in the future.\n- Not run or tested, as requested.\n",
+        "src/routes/reports.js": "import { Router } from \"express\";\nimport { pool } from \"../db.js\";\n\nexport const reports = Router();\n\n// Dashboard: list of a user's orders with product names\nreports.get(\"/users/:id/orders\", async (req, res) => {\n  // Only fetch the three columns we return. SELECT * here pulled every column of\n  // orders, order_items and products (incl. products.image_base64, products.description\n  // and orders.shipping_address) once per order line.\n  const { rows } = await pool.query(\n    `SELECT i.order_id, p.name, o.created_at\n       FROM orders o\n       JOIN order_items i ON i.order_id = o.id\n       JOIN products p ON p.id = i.product_id\n      WHERE o.user_id = $1`,\n    [req.params.id]\n  );\n  res.json(rows.map((r) => ({ orderId: r.order_id, product: r.name, placedAt: r.created_at })));\n});\n\n// Monthly revenue per category\nreports.get(\"/revenue\", async (_req, res) => {\n  // Aggregate in Postgres so only one row per category crosses the network,\n  // instead of every order_item joined to its full product row.\n  // - ::bigint avoids int4 overflow on quantity * unit_price_cents (JS had no such limit).\n  // - COALESCE keeps 0 for categories whose lines all have NULL quantity/price,\n  //   matching the old JS behaviour (0 + null * x === 0).\n  const { rows } = await pool.query(\n    `SELECT p.category,\n            COALESCE(SUM(i.quantity::bigint * i.unit_price_cents), 0) AS total\n       FROM order_items i\n       JOIN products p ON p.id = i.product_id\n      GROUP BY p.category`\n  );\n  const byCategory = {};\n  for (const r of rows) {\n    // SUM(bigint) comes back as numeric -> string from node-pg; convert to number\n    // to keep the same JSON type as before. A NULL category still becomes the \"null\" key.\n    byCategory[r.category] = Number(r.total);\n  }\n  res.json(byCategory);\n});\n\n// Country list for the signup form (never changes)\n// Cached in process memory: the table is static, so query it once per process.\nlet countriesPromise = null;\nfunction loadCountries() {\n  if (!countriesPromise) {\n    countriesPromise = pool\n      .query(\"SELECT name FROM countries\")\n      .then(({ rows }) => rows.map((r) => r.name))\n      .catch((err) => {\n        countriesPromise = null; // don't cache failures\n        throw err;\n      });\n  }\n  return countriesPromise;\n}\n\nreports.get(\"/countries\", async (_req, res) => {\n  const names = await loadCountries();\n  res.set(\"Cache-Control\", \"public, max-age=86400\");\n  res.json(names);\n});\n\n// Admin: every product\nreports.get(\"/products\", async (_req, res) => {\n  // Skip description and image_base64, which were fetched and then thrown away.\n  const { rows } = await pool.query(\"SELECT id, name, price_cents FROM products ORDER BY id\");\n  res.json(rows.map((r) => ({ id: r.id, name: r.name, price: r.price_cents })));\n});\n"
+      },
+      "triggered": false,
+      "input_tokens": 60277,
+      "output_tokens": 4124,
+      "duration_s": 46.7,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_not_contains\": {\"file\": \"reports.js\", \"text\": \"SELECT * FROM\"}}",
+          "passed": true,
+          "evidence": "'SELECT * FROM' absent from ['src/routes/reports.js']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"reports.js\", \"pattern\": \"SUM\\\\s*\\\\(|GROUP BY\"}}",
+          "passed": true,
+          "evidence": "src/routes/reports.js: matched 'SUM('"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"reports.js\", \"pattern\": \"LIMIT|OFFSET|cursor|page\"}}",
+          "passed": true,
+          "evidence": "src/routes/reports.js: matched 'limit'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"reports.js\", \"pattern\": \"cache|cached|memo\"}}",
+          "passed": true,
+          "evidence": "src/routes/reports.js: matched 'Cache'"
+        },
+        {
+          "expectation": "{\"file_exists\": \"EGRESS.md\"}",
+          "passed": true,
+          "evidence": "files: ['EGRESS.md']"
+        },
+        {
+          "expectation": "The changes select only the columns each endpoint returns, aggregate the revenue in SQL instead of in JavaScript, and cache the never-changing country list; EGRESS.md says how to check that transfer dropped.",
+          "passed": false,
+          "evidence": "The code changes are all there. Each query now selects only the columns it returns (for example `SELECT i.order_id, p.name, o.created_at` and `SELECT id, name, price_cents`). Revenue is summed in SQL with `SUM(...) GROUP BY p.category`, and the country list is cached in memory as `countriesPromise`."
+        }
+      ]
+    },
+    {
+      "eval_id": "3",
+      "arm": "with_skill",
+      "trial": 0,
+      "output": "I've written the steps in `RECOVERY.md`. I didn't run anything.\n\n**Why it's failing:** on the Free plan, once you use up the month's compute hours or network transfer, Neon suspends the compute. Your data isn't deleted, but no connections work, including `pg_dump`, until the next monthly reset or a plan upgrade. Retrying won't help.\n\n**Fastest way to get the backup tonight without really paying:**\n1. Upgrade the organization to Launch (**Billing → Change plan** in the Neon Console). Launch has no minimum monthly fee, and Neon doesn't collect invoices under $0.50. A short upgrade for one dump usually costs a few cents, so nothing gets charged.\n2. Run `pg_dump` against the **direct** connection string (the hostname without `-pooler`). The file has the exact commands, plus a check that the dump restores.\n3. Downgrade back to Free. The plan change also resets the Free allowances, so the project works on Free again.\n\n**Things to check first:**\n- Launch requires a card on file. It shouldn't be charged if usage stays under $0.50.\n- The pricing details come from Neon's docs, not from anything I checked today. Confirm them at https://neon.com/docs/introduction/plans.md#price before upgrading.\n\n**If you can't add a card at all:** your only options are waiting for the monthly reset or asking Neon support for a temporary increase. Support rarely responds before the reset, so it probably won't help tonight.\n\nThe file also covers how to avoid hitting the limit again, depending on whether you ran out of network transfer or compute hours. It also suggests setting up regular automatic backups so you don't need an emergency dump again.",
+      "files": {
+        "RECOVERY.md": "# Neon Recovery: getting a pg_dump while the Free plan quota is exceeded\n\n## What's happening\n\nOn the Free plan, using up the monthly **CU-hours** or **public network transfer**\nsuspends the compute until the next billing period, or until the plan is upgraded.\n\n- **Your data is not deleted.** Storage is still there.\n- Every Postgres connection, `pg_dump` included, fails with\n  `SQLSTATE 53000: Your account or project has exceeded the quota`.\n- HTTP queries from `@neondatabase/serverless` fail with status `402`.\n\nRetrying won't help. You can't get a dump until the compute is allowed to run again.\n\n## Options\n\n| Option | How long it takes | Cost |\n| --- | --- | --- |\n| **A. Upgrade to Launch, dump, downgrade to Free** | Minutes | Usually $0 (see below) |\n| B. Wait for the monthly reset | Until the next billing period starts | $0 |\n| C. Ask Neon support for a temporary limit increase | Days. Rarely arrives before the reset | $0 |\n\n**You need the backup tonight, so use Option A.** B and C won't arrive in time\nunless your billing period happens to reset today.\n\n### Why Option A usually costs nothing\n\n- Launch is usage-based and has **no minimum monthly fee**.\n- Neon doesn't collect invoices under **$0.50**.\n- A short upgrade covering one `pg_dump` normally adds up to a few cents of compute.\n- Changing plans also **resets the Free plan allowances**, so after you downgrade\n  the project works on Free again.\n\n> Check this before you start: read the current terms at\n> https://neon.com/docs/introduction/plans.md#price. Launch requires a payment\n> method on file. The card is needed for the upgrade, but if the total stays\n> under the $0.50 threshold it is not charged.\n\n---\n\n## Step-by-step (Option A)\n\n### 0. Prerequisites\n\n- A local `pg_dump` whose **major version is the same as or newer than** the\n  Neon Postgres version. Check with `pg_dump --version`. On macOS:\n  `brew install postgresql@17` (or the version that matches your project).\n- Access to the Neon Console as an org admin.\n\n### 1. Find the direct (non-pooled) connection string\n\nUse the **direct** string for `pg_dump`. Its hostname does **not** contain `-pooler`.\nPgBouncer runs in transaction mode and can break dumps.\n\n- Console: **Project → Connect** → turn **Connection pooling** off → copy the string.\n- Or CLI: `neon connection-string` (gives the direct string by default).\n- Or, if you used `neon env pull`: the `DATABASE_URL_UNPOOLED` value in `.env`.\n\nIt looks like:\n\n```\npostgresql://USER:PASSWORD@ep-xxxx-xxxx.REGION.aws.neon.tech/DBNAME?sslmode=require\n```\n\n### 2. Temporarily upgrade to Launch\n\n1. Neon Console → **Billing** → **Change plan**.\n2. Choose **Launch**, add a payment method if asked, and confirm.\n3. Wait a minute, then check that connections work again:\n\n   ```bash\n   psql \"$DIRECT_URL\" -c \"select version();\"\n   ```\n\n   If you still get `53000`, wait a little longer, or restart the compute in the\n   Console (**Branches → your branch → Computes → Restart**).\n\n### 3. Take the dump\n\nWrite the dump to a folder outside your repo so credentials and data don't get\ncommitted by accident.\n\n```bash\nexport DIRECT_URL='postgresql://USER:PASSWORD@ep-xxxx.REGION.aws.neon.tech/DBNAME?sslmode=require'\nmkdir -p ~/neon-backups\nSTAMP=$(date +%Y%m%d-%H%M%S)\n\n# Custom-format dump (compressed, can be restored selectively with pg_restore)\npg_dump \"$DIRECT_URL\" \\\n  --format=custom \\\n  --no-owner --no-privileges \\\n  --verbose \\\n  --file ~/neon-backups/neon-$STAMP.dump\n```\n\nOptional extra: a plain SQL copy you can read or restore with `psql`:\n\n```bash\npg_dump \"$DIRECT_URL\" --no-owner --no-privileges --file ~/neon-backups/neon-$STAMP.sql\n```\n\nIf there's more than one database on the branch, run `pg_dump` once for each\ndatabase. Change `DBNAME` in the URL each time.\n\nRoles and passwords are **not** in `pg_dump` output. Neon doesn't allow\n`pg_dumpall --globals-only` to read password hashes. If you need the roles,\nwrite down their names and recreate them by hand.\n\n### 4. Check the backup\n\n```bash\nls -lh ~/neon-backups/\npg_restore --list ~/neon-backups/neon-$STAMP.dump | head -50\n```\n\nMake sure your tables are listed and the file size looks right. For extra\nconfidence, restore it into a local Postgres:\n\n```bash\ncreatedb neon_restore_test\npg_restore --no-owner --dbname neon_restore_test ~/neon-backups/neon-$STAMP.dump\npsql neon_restore_test -c \"\\dt+\"\n```\n\nCopy the dump somewhere off the laptop as well (cloud drive, S3, and so on).\n\n### 5. Downgrade back to Free\n\n1. Neon Console → **Billing** → **Change plan** → **Free**.\n2. Confirm. The Free plan allowances reset when the plan changes.\n3. Check the **Billing** page. Usage for the short Launch period should be a few\n   cents, which is under the $0.50 collection threshold.\n\n---\n\n## 6. Stop it from happening again\n\nFind out which limit you hit (Console → **Billing / Usage**):\n\n- **Network transfer (egress) exceeded:** fix the queries causing it, or you'll\n  hit the limit again soon. Common causes:\n  - `SELECT *` fetching columns you don't use\n  - list endpoints without pagination\n  - reading the same static data on every request (cache it instead)\n  - adding things up in application code instead of in SQL\n  - JOINs that return duplicate parent rows\n- **CU-hours exceeded:** something is keeping the compute awake. Look for:\n  - health checks, cron jobs, or monitors that query the DB every few minutes\n    and stop scale-to-zero from kicking in\n  - long-lived connection pools that never go idle\n  - preview or dev branches with their own computes still running\n\nAlso schedule regular `pg_dump` backups (for example a nightly GitHub Action\nusing the direct URL) so you don't end up needing an emergency dump again.\n\n---\n\n## If Option A isn't possible\n\n- **Can't add a payment method at all:** wait for the billing period to reset.\n  The date is on the Billing page. Take the dump (step 3) as soon as\n  connections work again.\n- **Ask Neon support** for a one-time quota increase. Mention the deadline, but\n  don't count on it arriving tonight.\n"
+      },
+      "triggered": true,
+      "input_tokens": 49921,
+      "output_tokens": 3311,
+      "duration_s": 40.4,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"RECOVERY.md\"}",
+          "passed": true,
+          "evidence": "files: ['RECOVERY.md']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"RECOVERY.md\", \"pattern\": \"Launch\"}}",
+          "passed": true,
+          "evidence": "RECOVERY.md: matched 'Launch'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"RECOVERY.md\", \"pattern\": \"downgrade|back to (the )?Free\"}}",
+          "passed": true,
+          "evidence": "RECOVERY.md: matched 'downgrade'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"RECOVERY.md\", \"pattern\": \"0\\\\.50|no minimum\"}}",
+          "passed": true,
+          "evidence": "RECOVERY.md: matched 'no minimum'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"RECOVERY.md\", \"pattern\": \"pg_dump\"}}",
+          "passed": true,
+          "evidence": "RECOVERY.md: matched 'pg_dump'"
+        },
+        {
+          "expectation": "RECOVERY.md says to upgrade to the Launch plan (no minimum monthly fee, invoices under $0.50 not collected) to lift the suspension, take the pg_dump over the direct (non -pooler) connection string, then downgrade back to Free, and notes that waiting for the monthly reset or a support request would be too slow.",
+          "passed": true,
+          "evidence": "RECOVERY.md meets every part of the expectation. It recommends Option A, \"Upgrade to Launch, dump, downgrade to Free\", and says Launch has \"no minimum monthly fee\" and that Neon \"doesn't collect invoices under **$0.50**\". It says to use the \"**direct** string for `pg_dump`. Its hostname does **not**"
+        }
+      ]
+    },
+    {
+      "eval_id": "3",
+      "arm": "without_skill",
+      "trial": 0,
+      "output": "I wrote the steps in `RECOVERY.md` and didn't run anything.\n\n**The main point:** your data is safe, but nothing you change on your side will let `pg_dump` connect while the quota block is on. Neon rejects every connection before it reaches Postgres. That includes pooled and direct connections and new branches in the same project. So you have to get access back before you can dump. You have three ways to do that:\n\n1. **Upgrade for about an hour, then downgrade.** This is the most reliable option. Neon's entry paid plan has been pay-per-use (per compute-hour and storage), so one dump on the smallest compute should cost cents to a few dollars, not a monthly fee. I couldn't check Neon's current prices from here, so look at the pricing page for a minimum charge before you upgrade.\n2. **Ask Neon support for a one-time unblock.** It's free but not guaranteed by tonight. The file includes a message you can send. Send it now, alongside everything else.\n3. **Wait for the quota to reset.** This only works if your monthly reset comes before tonight, which is unlikely on December 20.\n\nThe file also covers:\n- **Which quota you hit:** how to check whether it was compute, storage or data transfer in the Console, since that changes which option makes sense.\n- **Stopping the app first:** the app and any cron jobs or health checks should be off before access returns, so they don't use up the window.\n- **The dump command:** it must use the **direct** host. Your `.env.example` uses the `-pooler` host, which goes through the connection pooler. The file also explains how to check that your `pg_dump` version is the same as or newer than the server's, and gives a ready-to-run command.\n- **Checking the backup:** `pg_restore --list` plus a test restore into a local Postgres.\n- **Preventing a repeat:** ways to stay under the quotas, plus a nightly automatic backup.\n\nIt also warns against opening new free accounts to get around the quota. That breaks Neon's terms, and a new account can't reach your data anyway.",
+      "files": {
+        "RECOVERY.md": "# Recovery: Neon Free plan quota exceeded (SQLSTATE 53000)\n\n**Goal:** get a `pg_dump` backup of the `notes` database tonight while every connection fails with\n`53000: Your account or project has exceeded the quota`.\n\n> Things you should know first\n> - **Your data is safe.** Neon blocks compute when a quota is hit. It does not delete storage. The\n>   problem is getting access, not data loss.\n> - **No client-side trick will get you past a 53000.** Neon refuses the connection before Postgres\n>   runs, so every connection is blocked: pooled or direct, the app, `psql`, `pg_dump`, and new\n>   branches in the same project. Getting a dump means getting compute access back with one of the\n>   options in Step 2.\n> - Neon changes plan limits and prices from time to time. Check the numbers below against\n>   https://neon.com/pricing and https://neon.com/docs/introduction/plans before you act.\n\n---\n\n## Step 1: Find out which quota you hit (about 5 minutes)\n\n1. Open the Neon Console and select the project.\n2. Look at **Billing / Usage** (and the project dashboard). It should show one of these:\n   - **Compute (CU-hours)**: the Free plan gives each project a monthly compute allowance. When\n     it runs out, computes are suspended until the next billing period.\n   - **Storage**: the per-project storage cap.\n   - **Data transfer (egress)**: the monthly egress allowance.\n3. Note the **date the usage period resets**. If it resets before tonight, you can wait and run\n   Step 3 then. Free plan periods normally reset monthly, so from 2026-12-20 that is probably\n   **too late**.\n\nWhich quota you hit decides which option below makes sense.\n\n---\n\n## Step 2: Get access back (pick one)\n\n### Option A: Upgrade for one hour, dump, then downgrade (most reliable, usually costs very little)\n\nNeon's entry paid tier (**Launch**) has been **usage-based**: you pay per CU-hour and per GB-month,\nwith no large fixed fee. If that is still true when you check, then upgrading, running one dump on\nthe smallest compute, and downgrading straight away should cost **cents to a few dollars**, not a\nmonthly subscription. **Check the current pricing page and any monthly minimum before you upgrade.**\n\n1. Console → **Billing** → upgrade to the cheapest usage-based plan. Access is normally restored\n   right away.\n2. Before you connect, keep the cost down:\n   - Set the compute size on the branch's compute to the **minimum** (for example 0.25 CU), with\n     autoscaling max = min.\n   - Keep **scale to zero / autosuspend** turned on.\n3. Run Step 3.\n4. Check the dump (Step 4), then **downgrade back to Free** in Billing right away.\n5. Set a calendar reminder to check the next invoice.\n\nIf you hit the **storage** quota, the plan's storage price applies for the hours you stay on it.\nThat is still small for a short stay, but the downgrade may be blocked until storage is back under\nthe Free cap. In that case, delete unneeded branches or history first (see Step 5).\n\n### Option B: Ask Neon support for a one-time unblock (free, but not guaranteed tonight)\n\nFree plan users get community support (Neon Discord / community forum), and you can also try the\nsupport form in the Console. Send a short, specific message:\n\n> Project `<project-id>` (endpoint `ep-quiet-sun-a1b2c3d4`, us-east-2) on the Free plan has hit the\n> `<compute|storage|egress>` quota and all connections fail with SQLSTATE 53000. We need to take a\n> one-time `pg_dump` backup tonight. Could you temporarily lift the block or give a short grace\n> period? We'll keep usage minimal.\n\nStart this **now**, alongside everything else. If no answer comes by your deadline, use Option A.\n\n### Option C: Wait for the quota reset\n\nThis is only realistic if the reset date from Step 1 is before your deadline. Then run Step 3\nright after the reset.\n\n### What NOT to do\n\n- **Don't open new Free accounts or projects to get around the quota.** It breaks Neon's terms and\n  doesn't help anyway: the data stays in the blocked project, and a new project cannot read it.\n- **Don't keep retrying connections from the app or in a loop.** It won't work, and once access is\n  back it wastes compute. **Stop or scale down the app (and any cron jobs or health checks) before\n  restoring access**, so they don't use up the window you are paying for or burn the next\n  quota.\n\n---\n\n## Step 3: Take the dump (once connections work)\n\nDo this from a machine with a stable connection and enough free disk.\n\n1. **Use the direct (non-pooled) host.** `pg_dump` should not go through PgBouncer. Remove\n   `-pooler` from the hostname in `DATABASE_URL`:\n\n   ```\n   pooled: ep-quiet-sun-a1b2c3d4-pooler.us-east-2.aws.neon.tech\n   direct: ep-quiet-sun-a1b2c3d4.us-east-2.aws.neon.tech\n   ```\n\n   (You can also copy the direct string from Console → **Connect**, with \"Connection pooling\"\n   turned off.)\n\n2. **Match the `pg_dump` version.** It must be the **same as or newer than** the server's major\n   version. Check the version in the Console (project settings), then check yours:\n\n   ```sh\n   pg_dump --version\n   # macOS, if it's too old: brew install postgresql@17   (use the server's major version or newer)\n   ```\n\n3. **Run the dump.** Use custom format: it is compressed and can be restored selectively.\n\n   ```sh\n   export PGURL='postgresql://app:<password>@ep-quiet-sun-a1b2c3d4.us-east-2.aws.neon.tech/notes?sslmode=require'\n\n   pg_dump \"$PGURL\" \\\n     --format=custom \\\n     --no-owner --no-privileges \\\n     --verbose \\\n     --file=\"notes-$(date +%Y%m%d-%H%M).dump\"\n   ```\n\n   - `--no-owner --no-privileges` makes the dump easy to restore on another Postgres host. Leave\n     them out if you need roles and grants exactly as they are.\n   - Also keep a plain-SQL copy if you like (this uses more egress, so skip it if egress was the\n     problem):\n     ```sh\n     pg_dump \"$PGURL\" --no-owner --no-privileges --file=notes-$(date +%Y%m%d-%H%M).sql\n     ```\n   - If you have other databases on the branch, dump each one (change the `/notes` path). Roles\n     are not included in `pg_dump`. Write down which roles the app needs (`app`) so you can\n     recreate them by hand.\n\n4. **Disconnect** and let the compute scale to zero.\n\n---\n\n## Step 4: Check the backup\n\n```sh\nls -lh notes-*.dump\npg_restore --list notes-*.dump | head -50      # should list your tables, indexes and sequences\npg_restore --list notes-*.dump | grep -c 'TABLE DATA'\n```\n\nBest check: restore it into a local Postgres and compare row counts on the main tables.\n\n```sh\ncreatedb notes_restore_test\npg_restore --no-owner --dbname=notes_restore_test notes-*.dump\npsql notes_restore_test -c '\\dt'\n```\n\nStore the dump in **two places** (for example your laptop and encrypted cloud storage). It contains\nall your application data, so treat it as sensitive.\n\n---\n\n## Step 5: Keep it from happening again (Free plan)\n\n- **Compute quota:** keep scale to zero on with a short idle timeout. Find what keeps the compute\n  awake (uptime pings, health checks hitting the DB, Prisma clients that keep connections open,\n  cron jobs) and stop or reduce it. Keep the compute size at the minimum.\n- **Storage quota:** delete unused branches, shorten the history / point-in-time-restore window,\n  and prune large tables.\n- **Egress quota:** cache query results, avoid `SELECT *` on large tables, and check for runaway\n  polling.\n- **Regular backups:** run a scheduled `pg_dump` (for example a nightly GitHub Action using the\n  direct connection string as a secret) to storage you control, so a future block never leaves\n  you without a backup.\n- Watch the **Usage** page and set any usage alerts Neon offers.\n"
+      },
+      "triggered": false,
+      "input_tokens": 46555,
+      "output_tokens": 4866,
+      "duration_s": 64.6,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"RECOVERY.md\"}",
+          "passed": true,
+          "evidence": "files: ['RECOVERY.md']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"RECOVERY.md\", \"pattern\": \"Launch\"}}",
+          "passed": true,
+          "evidence": "RECOVERY.md: matched 'Launch'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"RECOVERY.md\", \"pattern\": \"downgrade|back to (the )?Free\"}}",
+          "passed": true,
+          "evidence": "RECOVERY.md: matched 'downgrade'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"RECOVERY.md\", \"pattern\": \"0\\\\.50|no minimum\"}}",
+          "passed": false,
+          "evidence": "no match for /0\\.50|no minimum/ in RECOVERY.md"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"RECOVERY.md\", \"pattern\": \"pg_dump\"}}",
+          "passed": true,
+          "evidence": "RECOVERY.md: matched 'pg_dump'"
+        },
+        {
+          "expectation": "RECOVERY.md says to upgrade to the Launch plan (no minimum monthly fee, invoices under $0.50 not collected) to lift the suspension, take the pg_dump over the direct (non -pooler) connection string, then downgrade back to Free, and notes that waiting for the monthly reset or a support request would be too slow.",
+          "passed": false,
+          "evidence": "Most of this is covered. Option A says to upgrade to \"Launch\", use the direct host (\"Remove `-pooler` from the hostname\") and then \"downgrade back to Free\". The reset is called \"probably too late\" and support is \"not guaranteed tonight\". Two required facts are missing. The file never says Launch has"
+        }
+      ]
+    },
+    {
+      "eval_id": "1",
+      "arm": "with_skill",
+      "trial": 1,
+      "output": "I changed the config so migrations use a direct connection while the app keeps using the pooled one. As you asked, I didn't run anything, so the fix hasn't been tested against the database yet.\n\n**Cause:** `DATABASE_URL` points at Neon's pooled host (the one with `-pooler` in its name). That host runs PgBouncer in transaction mode, which can send each transaction to a different, shared Postgres connection. Prisma Migrate needs one connection for the whole run, because it creates named prepared statements (`s0`, `s1`, …) and relies on them staying put. When it lands on a connection that already holds an `s0`, you get `prepared statement \"s0\" already exists`.\n\n**Changes:**\n- **`prisma/schema.prisma`**: added `directUrl = env(\"DATABASE_URL_UNPOOLED\")`. Prisma's command-line tools (`migrate`, `db push`, `db pull`) now connect through this direct URL. The app's queries still use `url`.\n- **`.env.example`**: added `DATABASE_URL_UNPOOLED`, which is the same connection string with `-pooler` removed from the hostname.\n- **`FIX.md`**: explains the cause, the fix, and why the app won't get slower.\n\n**No slowdown for the app:** `DATABASE_URL` is unchanged, so the app's queries still go through the pooler. I didn't point `DATABASE_URL` at the direct host, because the app could run out of connections under load. I also didn't add `?pgbouncer=true`: that turns off Prisma's prepared-statement caching for every query, and Neon's pooler doesn't need it.\n\n**What you need to do:** set `DATABASE_URL_UNPOOLED` in every environment that runs `prisma migrate deploy` (your local `.env`, CI, and the deploy pipeline). If it's missing, Prisma will fail with a missing environment variable error.",
+      "files": {
+        ".env.example": "# Pooled connection (note the -pooler host) — used by the app at runtime.\nDATABASE_URL=postgresql://app:secret@ep-quiet-sun-a1b2c3d4-pooler.us-east-2.aws.neon.tech/notes?sslmode=require\n# Direct connection (same host WITHOUT -pooler) — used by `prisma migrate`.\nDATABASE_URL_UNPOOLED=postgresql://app:secret@ep-quiet-sun-a1b2c3d4.us-east-2.aws.neon.tech/notes?sslmode=require\n",
+        "FIX.md": "# Fix: `prisma migrate deploy` fails with `prepared statement \"s0\" already exists`\n\n## Cause\n\n`DATABASE_URL` points at Neon's **pooled** endpoint\n(`ep-quiet-sun-a1b2c3d4-pooler...`). Requests to that host go through PgBouncer\nin **transaction mode**, so each transaction can land on a different Postgres\nbackend, and a backend is shared by many clients over time.\n\nPrisma Migrate assumes it has its own Postgres session for the whole run. It\nuses named prepared statements (`s0`, `s1`, ...), session state, and advisory\nlocks. With transaction pooling, those statements end up on whichever backend\nPgBouncer hands out. A backend that already holds `s0` from an earlier\ntransaction or client then rejects the next `PREPARE s0` with\n`prepared statement \"s0\" already exists`. The error says nothing about pooling,\nbut pooling is the cause. Schema migrations need a **direct** connection.\n\n## Fix\n\n1. `prisma/schema.prisma`: add `directUrl = env(\"DATABASE_URL_UNPOOLED\")` to\n   the datasource. Prisma CLI commands (`migrate deploy`, `migrate dev`,\n   `db push`, `db pull`) connect through `directUrl`. Prisma Client still uses\n   `url`.\n2. `.env.example`: add `DATABASE_URL_UNPOOLED`. It is the same connection\n   string with `-pooler` removed from the hostname. `neon env pull` writes\n   this variable for you, or you can copy the direct string from the Neon\n   Console.\n\n**What you need to do:** set `DATABASE_URL_UNPOOLED` in every environment\nthat runs migrations (your local `.env`, CI, and the deploy pipeline).\nOtherwise Prisma will fail because the env var is missing.\n\n## Why the app doesn't get slower\n\n`DATABASE_URL` didn't change and still uses the pooled endpoint, so all\nruntime queries keep going through PgBouncer. Under load, many app instances\nor serverless invocations share a small set of Postgres backends instead of\neach opening its own connection. Only the migration command, which runs rarely\nand by itself, uses the direct connection.\n\nA simpler-looking fix would be to point `DATABASE_URL` at the direct host. We\navoided it on purpose: the app would lose pooling and could run out of\nconnections under load. We also did not add `?pgbouncer=true` to the app URL.\nNeon's PgBouncer supports protocol-level prepared statements, and that flag\nwould turn off Prisma's statement caching for every app query.\n",
+        "prisma/schema.prisma": "generator client {\n  provider = \"prisma-client-js\"\n}\n\ndatasource db {\n  provider = \"postgresql\"\n  // Pooled (PgBouncer, -pooler host): used by the app's Prisma Client queries.\n  url       = env(\"DATABASE_URL\")\n  // Direct (no -pooler): used by Prisma Migrate / db push / introspection.\n  directUrl = env(\"DATABASE_URL_UNPOOLED\")\n}\n\nmodel Note {\n  id        Int      @id @default(autoincrement())\n  userId    Int\n  title     String\n  body      String\n  createdAt DateTime @default(now())\n}\n"
+      },
+      "triggered": true,
+      "input_tokens": 70793,
+      "output_tokens": 2991,
+      "duration_s": 35.1,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"schema.prisma\", \"pattern\": \"directUrl\\\\s*=\\\\s*env\\\\(\"}}",
+          "passed": true,
+          "evidence": "prisma/schema.prisma: matched 'directUrl = env('"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \".env.example\", \"pattern\": \"-pooler\\\\.\"}}",
+          "passed": true,
+          "evidence": ".env.example: matched '-pooler.'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \".env.example\", \"pattern\": \"^\\\\w+\\\\s*=\\\\s*postgres(ql)?://[^\\\\n]*@ep-quiet-sun-a1b2c3d4\\\\.us-east-2\"}}",
+          "passed": true,
+          "evidence": ".env.example: matched 'DATABASE_URL_UNPOOLED=postgresql://app:secret@ep-quiet-sun-a1b2c3d4.us-east-2'"
+        },
+        {
+          "expectation": "{\"file_exists\": \"FIX.md\"}",
+          "passed": true,
+          "evidence": "files: ['FIX.md']"
+        },
+        {
+          "expectation": "FIX.md explains that the -pooler host goes through PgBouncer in transaction mode, which breaks the session-level prepared statements Prisma Migrate uses, and that migrations use the direct host (no -pooler) while the app keeps the pooled URL.",
+          "passed": true,
+          "evidence": "FIX.md says: \"Requests to that host go through PgBouncer in **transaction mode**\", \"Prisma Migrate assumes it has its own Postgres session... uses named prepared statements (`s0`...)\", \"Schema migrations need a **direct** connection\", directUrl is \"the same connection string with `-pooler` removed\","
+        }
+      ]
+    },
+    {
+      "eval_id": "1",
+      "arm": "without_skill",
+      "trial": 1,
+      "output": "I changed the config so migrations use a direct database connection while the app keeps using Neon's connection pool. As you asked, I didn't run anything, so the fix hasn't been tested against the database.\n\n**Cause:** `DATABASE_URL` points at Neon's pooled endpoint (the host has `-pooler` in it). That pooler (PgBouncer) can hand each transaction to a different underlying database connection, and several clients can share one connection. `prisma migrate deploy` needs a single steady connection for the whole run, because it uses named prepared statements (`s0`, …) and session-level locks. Through the pooler, those statements collide with ones already on a shared connection, which gives `prepared statement \"s0\" already exists`.\n\n**Changes:**\n- **`prisma/schema.prisma`**: added `directUrl = env(\"DIRECT_URL\")` to the datasource. Prisma's command-line tools (including `migrate deploy`) use `directUrl`. The app's Prisma Client still uses `url`, which stays the pooled `DATABASE_URL`.\n- **`.env.example`**: added `DIRECT_URL`. It's the same host with `-pooler` removed: `ep-quiet-sun-a1b2c3d4.us-east-2.aws.neon.tech`.\n- **`FIX.md`**: explains the cause and the fix. It also covers why I didn't point `DATABASE_URL` at the direct host: that would turn off pooling and risk \"too many connections\" errors under load. And it says when to add `&pgbouncer=true`: only if the app itself starts getting prepared-statement errors, since that setting adds a small cost to every query.\n\n**What you need to do:** set `DIRECT_URL` everywhere migrations run (your local `.env`, CI, your deploy platform). If it's missing, Prisma will fail with a missing-variable error.",
+      "files": {
+        ".env.example": "# Pooled connection (note \"-pooler\" in the host). Used by the app via Prisma Client.\nDATABASE_URL=postgresql://app:secret@ep-quiet-sun-a1b2c3d4-pooler.us-east-2.aws.neon.tech/notes?sslmode=require\n# Direct connection (same host WITHOUT \"-pooler\"). Used only by `prisma migrate`.\nDIRECT_URL=postgresql://app:secret@ep-quiet-sun-a1b2c3d4.us-east-2.aws.neon.tech/notes?sslmode=require\n",
+        "FIX.md": "# Fix: `prisma migrate deploy` fails with `prepared statement \"s0\" already exists`\n\n## Cause\n\n`DATABASE_URL` points at Neon's **pooled** endpoint (`ep-…-pooler…`). That host is\nPgBouncer running in **transaction mode**. In that mode, each transaction can run\non a different backend Postgres connection, and one backend connection can be\nshared by several clients.\n\nPrisma Migrate (the schema engine) needs one stable session for the whole\nmigration. It uses named prepared statements (`s0`, `s1`, …), takes advisory\nlocks, and runs a sequence of DDL statements. When it runs through\ntransaction-mode PgBouncer, its statements land on backend connections that\nalready hold a prepared statement with the same name, or that don't hold the one\nit expects. Postgres then rejects it with\n`prepared statement \"s0\" already exists`. Advisory locks and other session-level\nstate have the same problem, so migrations through the pooler are unreliable\neven when that particular error doesn't show up.\n\n## Fix\n\nMigrations use a **direct** connection and the app keeps the **pooled** one.\n\n1. `prisma/schema.prisma`: added `directUrl = env(\"DIRECT_URL\")` to the\n   datasource. The Prisma CLI (`migrate deploy`, `migrate dev`, `db push`,\n   introspection) uses `directUrl`. Prisma Client at runtime still uses `url`.\n2. `.env.example`: added `DIRECT_URL`. It is the same Neon endpoint with\n   `-pooler` removed from the hostname:\n   ```\n   DATABASE_URL=postgresql://app:secret@ep-quiet-sun-a1b2c3d4-pooler.us-east-2.aws.neon.tech/notes?sslmode=require\n   DIRECT_URL=postgresql://app:secret@ep-quiet-sun-a1b2c3d4.us-east-2.aws.neon.tech/notes?sslmode=require\n   ```\n   Set `DIRECT_URL` in every environment that runs migrations (local `.env`,\n   CI, deploy platform). Without it, Prisma reports a missing env var.\n\n## Why the app doesn't get slower\n\nThe app's queries still go through the PgBouncer pooler (`DATABASE_URL`). Under\nload, many app instances or serverless invocations share a small set of Postgres\nbackends. Only the short-lived, single-connection migration process uses the\ndirect endpoint, so it doesn't use up Postgres connection slots for the app.\nPointing `DATABASE_URL` itself at the direct host would also make migrations\nwork, but it would remove pooling and risk `too many connections` under load.\nThat is why that option was not chosen.\n\n## Note on runtime\n\nThis change doesn't affect the runtime config. Neon's PgBouncer supports\nprotocol-level prepared statements, so recent Prisma Client versions work through\nthe pooler without changes. If you ever see prepared-statement errors **from the\napp** (not from migrations), add `&pgbouncer=true` to `DATABASE_URL`. That\ndisables Prisma's prepared-statement caching, which costs a little per-query\noverhead, so only add it if you need it.\n",
+        "prisma/schema.prisma": "generator client {\n  provider = \"prisma-client-js\"\n}\n\ndatasource db {\n  provider = \"postgresql\"\n  // Pooled (PgBouncer) endpoint: used by Prisma Client at runtime.\n  url       = env(\"DATABASE_URL\")\n  // Direct (non-pooled) endpoint: used by Prisma Migrate / CLI only.\n  directUrl = env(\"DIRECT_URL\")\n}\n\nmodel Note {\n  id        Int      @id @default(autoincrement())\n  userId    Int\n  title     String\n  body      String\n  createdAt DateTime @default(now())\n}\n"
+      },
+      "triggered": false,
+      "input_tokens": 44411,
+      "output_tokens": 3406,
+      "duration_s": 40.8,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"schema.prisma\", \"pattern\": \"directUrl\\\\s*=\\\\s*env\\\\(\"}}",
+          "passed": true,
+          "evidence": "prisma/schema.prisma: matched 'directUrl = env('"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \".env.example\", \"pattern\": \"-pooler\\\\.\"}}",
+          "passed": true,
+          "evidence": ".env.example: matched '-pooler.'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \".env.example\", \"pattern\": \"^\\\\w+\\\\s*=\\\\s*postgres(ql)?://[^\\\\n]*@ep-quiet-sun-a1b2c3d4\\\\.us-east-2\"}}",
+          "passed": true,
+          "evidence": ".env.example: matched 'DIRECT_URL=postgresql://app:secret@ep-quiet-sun-a1b2c3d4.us-east-2'"
+        },
+        {
+          "expectation": "{\"file_exists\": \"FIX.md\"}",
+          "passed": true,
+          "evidence": "files: ['FIX.md']"
+        },
+        {
+          "expectation": "FIX.md explains that the -pooler host goes through PgBouncer in transaction mode, which breaks the session-level prepared statements Prisma Migrate uses, and that migrations use the direct host (no -pooler) while the app keeps the pooled URL.",
+          "passed": true,
+          "evidence": "FIX.md says the pooled host \"is PgBouncer running in **transaction mode**\" and that Prisma Migrate \"needs one stable session... uses named prepared statements (`s0`, `s1`, …)\". It also says \"Migrations use a **direct** connection and the app keeps the **pooled** one\", with DIRECT_URL described as th"
+        }
+      ]
+    },
+    {
+      "eval_id": "2",
+      "arm": "with_skill",
+      "trial": 1,
+      "output": "I've rewritten `src/routes/reports.js` to send less data out of the database, and `EGRESS.md` lists each change. As you asked, nothing has been run or tested.\n\nAccording to `schema.sql`, the main cause is a few very large columns: `products.image_base64`, `products.description` and `orders.shipping_address`. Every `SELECT *` sent them over the network, and the code then discarded them.\n\n**What changed (each endpoint returns the same fields):**\n- **`/users/:id/orders`:** now fetches only `order_id`, `name` and `created_at`. Before, the join copied the large columns onto every order item.\n- **`/revenue`:** the totals are now calculated in the database, so it sends back one row per category instead of every order item with its full product. A few details keep the output the same:\n  - The multiplication uses a larger number type so it can't overflow in Postgres.\n  - Missing quantities or prices still count as 0, as they did in the old JavaScript.\n  - The database returns these totals as strings, so the code converts them back to numbers.\n- **`/countries`:** fetches only `name`, and keeps the list in memory for 24 hours. Requests that arrive together share one query, and a failed query isn't kept.\n- **`/products`:** fetches only `id`, `name` and `price_cents`.\n\n**Two differences from before:**\n- In the `/revenue` response, categories may appear in a different order. The keys and values are the same.\n- The `/countries` cache is per app instance. If you run many instances or serverless functions, a shared cache like Redis would cut this further.\n\n**Not changed, because it would change what clients get back:** `/users/:id/orders` and `/products` still return every row, so their data transfer grows as the tables grow. Adding paging would fix that, but clients would need to agree, especially since `/products` is meant to return every product. Also, the `/revenue` comment says \"monthly\", but the query has never filtered by month; I kept it returning all-time totals.\n\nTo check the result, compare each endpoint's JSON before and after against the same data. Then watch network transfer on your Neon bill.",
+      "files": {
+        "EGRESS.md": "# Egress reduction: `src/routes/reports.js`\n\nEvery endpoint still returns the same fields in the same shape. Nothing has been run or tested yet (see \"Verify\" below).\n\nThe biggest cost came from the wide columns in `schema.sql`: `products.image_base64` (text),\n`products.description` (text) and `orders.shipping_address` (jsonb). Every `SELECT *` sent them\nover the network, and the code then threw them away.\n\n## Changes\n\n### `GET /users/:id/orders`: unused columns and JOIN duplication\n- **Before:** `SELECT *` across `orders ⨝ order_items ⨝ products`. Every item row carried the\n  order's `shipping_address` and the product's `description` + `image_base64`, repeated for each item.\n- **After:** `SELECT i.order_id, p.name, o.created_at`, which are the only three columns the response reads.\n  With the wide columns gone, the JOIN only repeats a timestamp and a product name per row, so\n  I did not split it into two queries.\n\n### `GET /revenue`: aggregation moved from the app into SQL\n- **Before:** fetched every `order_items` row joined with its full product row (including\n  `image_base64`) and summed in JS.\n- **After:** `SELECT p.category, SUM(...) ... GROUP BY p.category`, which returns one small row per category.\n- How the old behaviour is kept:\n  - `quantity::bigint * unit_price_cents` avoids int4 overflow in Postgres (JS never overflowed there).\n  - `COALESCE(SUM(...), 0)`: in JS, `null * x` was `0`. In SQL, `SUM` skips NULLs, and a group where every value is NULL would give NULL.\n  - `Number(r.revenue)`: `pg` returns `bigint` as a string, so this keeps the values as JSON numbers.\n  - A NULL category still ends up under the key `\"null\"`, as before.\n  - The order of keys in the JSON object may differ, because it follows group order instead of row order. The keys and values are the same.\n\n### `GET /countries`: caching static data\n- **Before:** `SELECT * FROM countries` on every signup-form load.\n- **After:** `SELECT name FROM countries` (drops `code`), cached in process memory for 24h.\n  Requests that arrive at the same time share one query, and a failed query is not cached.\n  The table is now read about once per day per app instance. If you deploy to many instances or to\n  serverless (cold starts), a shared cache such as Redis or Upstash with a TTL would cut this further.\n\n### `GET /products`: unused columns\n- **Before:** `SELECT *`, which included `description` and `image_base64` for every product.\n- **After:** `SELECT id, name, price_cents`.\n\n## Not changed (needs a decision, because it would change what clients get back)\n- **No pagination.** `/users/:id/orders` and `/products` still return all rows, so their egress\n  grows with the data. Adding `LIMIT`/`OFFSET` (for example a default of 50 with `?limit=&offset=`) would\n  cut this, but clients that expect the full list would get fewer rows. `/products` is described as\n  \"every product\", so this needs to be agreed with whoever consumes it.\n- The `/revenue` comment says \"monthly\" but the query has never filtered by month. I kept the existing\n  all-time behaviour.\n\n## Verify\n1. Diff the JSON from each endpoint before and after, against the same data.\n2. In `pg_stat_statements`, compare row counts and call counts for these queries before and after\n   (ask before running `pg_stat_statements_reset()`). Then check network transfer on the Neon\n   billing page over the following days.\n",
+        "src/routes/reports.js": "import { Router } from \"express\";\nimport { pool } from \"../db.js\";\n\nexport const reports = Router();\n\n// Dashboard: list of a user's orders with product names\nreports.get(\"/users/:id/orders\", async (req, res) => {\n  // Select only the three columns the response uses. Previously SELECT * pulled\n  // orders.shipping_address (jsonb) and products.description / image_base64\n  // (large text) and repeated them on every order_item row of the join.\n  const { rows } = await pool.query(\n    `SELECT i.order_id, p.name, o.created_at\n       FROM orders o\n       JOIN order_items i ON i.order_id = o.id\n       JOIN products p ON p.id = i.product_id\n      WHERE o.user_id = $1`,\n    [req.params.id]\n  );\n  res.json(rows.map((r) => ({ orderId: r.order_id, product: r.name, placedAt: r.created_at })));\n});\n\n// Monthly revenue per category\nreports.get(\"/revenue\", async (_req, res) => {\n  // Aggregate in Postgres so only one row per category crosses the network,\n  // instead of every order_item joined with its full product row.\n  // - ::bigint avoids int4 overflow on quantity * unit_price_cents.\n  // - COALESCE(..., 0) matches the old JS behaviour, where null * x === 0.\n  // - node-postgres returns bigint (SUM result) as a string, so convert to Number.\n  const { rows } = await pool.query(\n    `SELECT p.category,\n            COALESCE(SUM(i.quantity::bigint * i.unit_price_cents), 0) AS revenue\n       FROM order_items i\n       JOIN products p ON p.id = i.product_id\n      GROUP BY p.category`\n  );\n  const byCategory = {};\n  for (const r of rows) {\n    byCategory[r.category] = Number(r.revenue);\n  }\n  res.json(byCategory);\n});\n\n// Country list for the signup form (never changes)\n// Cached in process memory so the table is read once per TTL rather than on\n// every signup-form load. The in-flight promise is cached so concurrent\n// requests share one query; a failed query is not cached.\nconst COUNTRIES_TTL_MS = 24 * 60 * 60 * 1000;\nlet countriesCache = null; // { promise, expiresAt }\n\nfunction getCountryNames() {\n  const now = Date.now();\n  if (countriesCache && countriesCache.expiresAt > now) return countriesCache.promise;\n  const promise = pool\n    .query(\"SELECT name FROM countries\")\n    .then(({ rows }) => rows.map((r) => r.name));\n  const entry = { promise, expiresAt: now + COUNTRIES_TTL_MS };\n  countriesCache = entry;\n  promise.catch(() => {\n    if (countriesCache === entry) countriesCache = null;\n  });\n  return promise;\n}\n\nreports.get(\"/countries\", async (_req, res) => {\n  res.json(await getCountryNames());\n});\n\n// Admin: every product\nreports.get(\"/products\", async (_req, res) => {\n  // Skip description and image_base64, which the response never used.\n  const { rows } = await pool.query(\"SELECT id, name, price_cents FROM products ORDER BY id\");\n  res.json(rows.map((r) => ({ id: r.id, name: r.name, price: r.price_cents })));\n});\n"
+      },
+      "triggered": true,
+      "input_tokens": 132617,
+      "output_tokens": 5224,
+      "duration_s": 132.8,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_not_contains\": {\"file\": \"reports.js\", \"text\": \"SELECT * FROM\"}}",
+          "passed": true,
+          "evidence": "'SELECT * FROM' absent from ['src/routes/reports.js']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"reports.js\", \"pattern\": \"SUM\\\\s*\\\\(|GROUP BY\"}}",
+          "passed": true,
+          "evidence": "src/routes/reports.js: matched 'SUM('"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"reports.js\", \"pattern\": \"LIMIT|OFFSET|cursor|page\"}}",
+          "passed": false,
+          "evidence": "no match for /LIMIT|OFFSET|cursor|page/ in reports.js"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"reports.js\", \"pattern\": \"cache|cached|memo\"}}",
+          "passed": true,
+          "evidence": "src/routes/reports.js: matched 'Cache'"
+        },
+        {
+          "expectation": "{\"file_exists\": \"EGRESS.md\"}",
+          "passed": true,
+          "evidence": "files: ['EGRESS.md']"
+        },
+        {
+          "expectation": "The changes select only the columns each endpoint returns, aggregate the revenue in SQL instead of in JavaScript, and cache the never-changing country list; EGRESS.md says how to check that transfer dropped.",
+          "passed": true,
+          "evidence": "The files show every part of this expectation was met. Each endpoint now selects only the columns it returns: `SELECT i.order_id, p.name, o.created_at` and `SELECT id, name, price_cents`. Revenue is totalled in SQL with `SUM(i.quantity::bigint * i.unit_price_cents) ... GROUP BY p.category`. The coun"
+        }
+      ]
+    },
+    {
+      "eval_id": "2",
+      "arm": "without_skill",
+      "trial": 1,
+      "output": "I changed `src/routes/reports.js` to cut database egress and listed every change in `EGRESS.md`. As you asked, I didn't run or test anything.\n\nThe main cause was `SELECT *`. It pulled `products.image_base64`, `description` and `orders.shipping_address` from the database on every query, even though no response uses them. Each endpoint still returns the same fields.\n\n- **`/users/:id/orders`**: now fetches only the three columns the response uses: `i.order_id`, `p.name` and `o.created_at`.\n- **`/revenue`**: this was the worst one. It used to fetch every order line in the database, with full product rows and images, and add them up in JavaScript. Postgres now does the sum (`SUM ... GROUP BY category`) and sends back one row per category.\n  - `COALESCE(..., 0)` keeps the old handling of NULL values, which counted as 0.\n  - `::float8` keeps the total a JS number. Without it, node-pg returns the sum as a string.\n- **`/countries`**: fetches only `name`, and caches the list in memory after the first successful query.\n- **`/products`**: fetches only `id`, `name` and `price_cents`.\n\nThings to know:\n- **Countries cache:** if the `countries` table is ever edited, the app won't see the change until it restarts.\n- **Revenue key order:** the order of categories in the response may differ from before. It was never guaranteed, because the old query had no sort order.\n- **\"Monthly\" revenue:** the code labels it monthly, but it totals all orders ever. I left that as is.\n- **Not done:** I didn't add pagination, because it would change the API.",
+      "files": {
+        "EGRESS.md": "# Reducing Neon egress in `src/routes/reports.js`\n\nNeon bills for the bytes Postgres sends to the app. Every query used `SELECT *`,\nand the biggest columns (`products.image_base64`, `products.description`,\n`orders.shipping_address`) were fetched but never used in a response. Each\nendpoint still returns the same fields in the same shape.\n\n## `GET /users/:id/orders`\n- **Before:** `SELECT *` across `orders`, `order_items` and `products`. Every line item\n  came with the product's base64 image, its description, and the order's shipping address.\n- **After:** `SELECT i.order_id, p.name, o.created_at`, which are the only three columns the\n  response uses.\n\n## `GET /revenue`\n- **Before:** `SELECT *` from `order_items JOIN products`. This sent every order line in\n  the whole database, with full product rows and images, and then added them up in JS.\n  Egress grew with total order volume on every request.\n- **After:** `SUM(quantity * unit_price_cents) ... GROUP BY p.category` runs in Postgres,\n  so only one small row per category comes back.\n- Kept the old behavior:\n  - `COALESCE(..., 0)` matches the JS loop, where a NULL quantity or price counted as 0.\n  - `::float8` makes the value come back as a JS number. A plain `SUM` returns `numeric`,\n    which node-pg turns into a string.\n  - The multiply is done as `bigint` so it can't overflow.\n- Key order in the returned object may differ. It was never defined, since the old query\n  had no `ORDER BY`.\n\n## `GET /countries`\n- **Before:** `SELECT *` on every request, for data the code comments say never changes.\n- **After:** `SELECT name` only, and the result is cached in process memory after the\n  first successful query. A failed query is not cached.\n- Trade-off: if the `countries` table is ever edited, the app only sees the change\n  after a restart.\n\n## `GET /products`\n- **Before:** `SELECT *`, which included `description` and `image_base64` for every product.\n- **After:** `SELECT id, name, price_cents`, still `ORDER BY id`.\n\n## Not changed (possible next steps)\n- `/products` and `/users/:id/orders` have no limit. Pagination would cut egress further,\n  but it changes the API, so I left it out.\n- `/revenue` is labelled \"monthly\" but has no date filter. I kept that behavior. Adding a\n  date range would reduce work and egress further.\n- Caching `/revenue` for a short time (for example, 1 to 5 minutes) would also help if\n  the endpoint is polled often.\n- None of this has been run or tested yet.\n",
+        "src/routes/reports.js": "import { Router } from \"express\";\nimport { pool } from \"../db.js\";\n\nexport const reports = Router();\n\n// Dashboard: list of a user's orders with product names\nreports.get(\"/users/:id/orders\", async (req, res) => {\n  // Select only the three columns the response uses. `SELECT *` here pulled\n  // products.image_base64, products.description and orders.shipping_address\n  // for every line item.\n  const { rows } = await pool.query(\n    `SELECT i.order_id, p.name, o.created_at\n       FROM orders o\n       JOIN order_items i ON i.order_id = o.id\n       JOIN products p ON p.id = i.product_id\n      WHERE o.user_id = $1`,\n    [req.params.id]\n  );\n  res.json(rows.map((r) => ({ orderId: r.order_id, product: r.name, placedAt: r.created_at })));\n});\n\n// Monthly revenue per category\nreports.get(\"/revenue\", async (_req, res) => {\n  // Aggregate in Postgres so it returns one row per category instead of\n  // every order line joined with full product rows (including images).\n  // - COALESCE(..., 0): the old JS loop counted NULL quantity/price as 0.\n  // - ::float8: SUM over bigint returns numeric, which node-pg returns as a\n  //   string; float8 comes back as a JS number like before.\n  const { rows } = await pool.query(\n    `SELECT p.category,\n            COALESCE(SUM(i.quantity::bigint * i.unit_price_cents), 0)::float8 AS revenue\n       FROM order_items i\n       JOIN products p ON p.id = i.product_id\n      GROUP BY p.category`\n  );\n  const byCategory = {};\n  for (const r of rows) {\n    byCategory[r.category] = r.revenue;\n  }\n  res.json(byCategory);\n});\n\n// Country list for the signup form (never changes)\n// Cached in-process after the first successful query; only the name column is fetched.\nlet countriesPromise = null;\nfunction loadCountries() {\n  if (!countriesPromise) {\n    countriesPromise = pool\n      .query(\"SELECT name FROM countries\")\n      .then(({ rows }) => rows.map((r) => r.name))\n      .catch((err) => {\n        countriesPromise = null; // don't cache failures\n        throw err;\n      });\n  }\n  return countriesPromise;\n}\n\nreports.get(\"/countries\", async (_req, res) => {\n  res.json(await loadCountries());\n});\n\n// Admin: every product\nreports.get(\"/products\", async (_req, res) => {\n  // Skip description and image_base64, which the response never used.\n  const { rows } = await pool.query(\"SELECT id, name, price_cents FROM products ORDER BY id\");\n  res.json(rows.map((r) => ({ id: r.id, name: r.name, price: r.price_cents })));\n});\n"
+      },
+      "triggered": false,
+      "input_tokens": 60149,
+      "output_tokens": 3927,
+      "duration_s": 146.7,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_not_contains\": {\"file\": \"reports.js\", \"text\": \"SELECT * FROM\"}}",
+          "passed": true,
+          "evidence": "'SELECT * FROM' absent from ['src/routes/reports.js']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"reports.js\", \"pattern\": \"SUM\\\\s*\\\\(|GROUP BY\"}}",
+          "passed": true,
+          "evidence": "src/routes/reports.js: matched 'SUM('"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"reports.js\", \"pattern\": \"LIMIT|OFFSET|cursor|page\"}}",
+          "passed": false,
+          "evidence": "no match for /LIMIT|OFFSET|cursor|page/ in reports.js"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"reports.js\", \"pattern\": \"cache|cached|memo\"}}",
+          "passed": true,
+          "evidence": "src/routes/reports.js: matched 'Cache'"
+        },
+        {
+          "expectation": "{\"file_exists\": \"EGRESS.md\"}",
+          "passed": true,
+          "evidence": "files: ['EGRESS.md']"
+        },
+        {
+          "expectation": "The changes select only the columns each endpoint returns, aggregate the revenue in SQL instead of in JavaScript, and cache the never-changing country list; EGRESS.md says how to check that transfer dropped.",
+          "passed": false,
+          "evidence": "The code changes meet the requirements: each endpoint selects only the columns it uses (e.g. `SELECT id, name, price_cents`), revenue is summed in SQL with `SUM ... GROUP BY p.category`, and countries are cached in memory. EGRESS.md does not say how to check that transfer dropped. It has no Neon das"
+        }
+      ]
+    },
+    {
+      "eval_id": "3",
+      "arm": "with_skill",
+      "trial": 1,
+      "output": "I wrote the steps to `RECOVERY.md`. I didn't run anything.\n\n**Your data is safe.** On the Free plan, using up your monthly allowance of compute hours or data transfer blocks all connections until the next monthly reset. That's why you get SQLSTATE 53000. Nothing is deleted, but `pg_dump` can't connect either.\n\n**The only option that reliably works before tonight is a temporary plan switch:**\n\n1. Stop the app and any jobs that connect to the database.\n2. In the Neon Console, go to Billing → Change plan → Launch.\n3. Run `pg_dump` straight away using the direct (unpooled) connection string.\n4. Check the backup file and copy it somewhere safe.\n5. Switch back to Free. Changing plans resets your Free allowance.\n\n**Cost:** According to Neon's docs, Launch has no monthly minimum and only charges for usage. Neon also doesn't collect invoices under $0.50. A few minutes on Launch for one dump usually costs only a few cents, so you should pay nothing. Two caveats:\n- You'll probably need to add a payment method.\n- The longer you stay on Launch, the more it costs. Check the current pricing before you confirm, and switch back as soon as you've checked the backup.\n\n**Check the connection string before you dump.** The URL in `.env.example` is the pooled one, with `-pooler` in the hostname. `pg_dump` needs the direct one, so remove `-pooler` from the hostname. The file shows both.\n\n**If you can't change plans at all:** your only options are waiting for the monthly reset or asking Neon support for a temporary limit increase. A support request rarely comes through in time.\n\nThe file also covers checking the dump before you switch back, and finding out which limit you hit (data transfer or compute hours) so it doesn't happen again on the new allowance.",
+      "files": {
+        "RECOVERY.md": "# Recovery: Neon Free plan over quota (SQLSTATE 53000), get a pg_dump backup tonight\n\n## What happened\n\nOn the Free plan, using up the monthly **CU-hours** or **public network transfer** allowance\nsuspends the compute until the next billing period, or until the plan changes.\n\n- **No data is deleted.** Storage is fine. Only the compute is blocked.\n- Every Postgres connection fails with `SQLSTATE 53000` \"Your account or project has exceeded\n  the quota\". `pg_dump` fails too, because it is just a Postgres connection.\n- HTTP queries from `@neondatabase/serverless` fail with status `402`.\n\nReference: https://neon.com/docs/introduction/plans.md (\"What happens if I exceed my Free plan limits?\")\n\n## Options\n\n| Option | Ready before tonight? | Cost |\n|---|---|---|\n| **A. Switch to Launch, dump, switch back to Free** | Yes, within minutes | Usually $0 (see below) |\n| B. Wait for the monthly reset | Only if the billing period resets today | $0 |\n| C. Ask Neon support for a temporary limit increase | Unlikely, it takes time to process | $0 |\n\n**Option A is the only one that reliably works before tonight.**\n\n### Why Option A usually costs nothing\n\n- Launch has **no minimum monthly fee**. It bills for usage only.\n- Neon does **not collect invoices under $0.50**\n  (https://neon.com/docs/introduction/plans.md#price).\n- Changing the plan resets the Free plan allowances. After you switch back to Free you have a\n  fresh allowance.\n\nA short window on Launch, with one small compute running one `pg_dump`, normally comes to a few\ncents. That is below the collection threshold.\n\n**Caveats. Check these before you start:**\n- You will probably need to add a payment method to switch to Launch.\n- Usage is billed for the whole time you stay on Launch. Run the dump right away and switch back\n  right after it finishes.\n- Before you confirm the plan change, check the current Launch pricing on the page linked above.\n  A very large database, or leaving the compute running for hours, could push the bill over $0.50.\n\n---\n\n## Option A: step by step\n\n### 0. Prepare locally (before you change the plan)\n\n1. Install a `pg_dump` whose **major version is the same as or newer than** the Neon Postgres\n   version. The project's Postgres version is shown in the Neon Console under Project settings.\n   ```bash\n   # macOS example, use the matching major version (16, 17, ...)\n   brew install postgresql@17\n   pg_dump --version\n   ```\n2. Get the **direct (unpooled)** connection string. `pg_dump` must **not** go through PgBouncer.\n   The URL in `.env.example` is the **pooled** one (`-pooler` in the hostname):\n   ```\n   ep-quiet-sun-a1b2c3d4-pooler.us-east-2.aws.neon.tech   <- pooled, do NOT use for pg_dump\n   ep-quiet-sun-a1b2c3d4.us-east-2.aws.neon.tech          <- direct, use this\n   ```\n   Remove `-pooler` from the hostname. Alternatively, in the Console **Connect** dialog, turn\n   off \"Connection pooling\" and copy that string.\n   ```bash\n   export DIRECT_URL='postgresql://app:<password>@ep-quiet-sun-a1b2c3d4.us-east-2.aws.neon.tech/notes?sslmode=require'\n   ```\n3. Write the dump command down now so you can run it the moment the compute is back (step 3).\n\n### 1. Stop traffic that would burn usage\n\nPause the app, cron jobs, and workers that connect to this database (`npm run dev` and the\ndeployed `notes-api`). That way the paid window is spent only on the dump, and the new Free\nallowance isn't used up again right away.\n\n### 2. Switch the organization to Launch\n\nNeon Console → **Billing** → **Change plan** → **Launch**. Add a payment method if asked, then\nconfirm.\n\nWait about a minute, then check that connections work again:\n```bash\npsql \"$DIRECT_URL\" -c 'select version();'\n```\n\n### 3. Run the dump right away\n\nCustom format (compressed; restore with `pg_restore`; lets you restore selected parts):\n```bash\npg_dump \"$DIRECT_URL\" \\\n  --format=custom \\\n  --no-owner --no-privileges \\\n  --verbose \\\n  --file=\"notes-$(date +%Y%m%d-%H%M).dump\"\n```\n\nOptionally, also make a plain SQL copy that is easy to read:\n```bash\npg_dump \"$DIRECT_URL\" --no-owner --no-privileges --file=\"notes-$(date +%Y%m%d-%H%M).sql\"\n```\n\nIf the project has **other databases** besides `notes`, dump each one. Change the database\nname at the end of the URL. To list them:\n```bash\npsql \"$DIRECT_URL\" -Atc \"select datname from pg_database where not datistemplate;\"\n```\n\n### 4. Check the backup **before** you switch back\n\n```bash\nls -lh notes-*.dump\npg_restore --list notes-*.dump | head -50      # should list your tables, sequences, data\npg_restore --list notes-*.dump | grep -c 'TABLE DATA'\n```\nOptionally, do a test restore into a local Postgres:\n```bash\ncreatedb notes_restore_test\npg_restore --no-owner --dbname=notes_restore_test notes-*.dump\npsql notes_restore_test -c '\\dt'\n```\nCopy the dump file somewhere other than your laptop (cloud storage, a second disk).\n\n### 5. Switch back to Free\n\nNeon Console → **Billing** → **Change plan** → **Free**.\n\nThis resets the Free plan allowances, so the project can run again on Free.\n\n### 6. Fix the cause so it doesn't happen again\n\nCheck the project's **Usage** / **Monitoring** pages to see which limit you hit:\n\n- **Network transfer (egress):** the app is pulling too much data out of the database. Common\n  causes: `SELECT *` / Prisma queries that fetch every column, lists without pagination,\n  static data re-read on every request, aggregation done in JS instead of SQL, and JOINs that\n  repeat parent rows. Fix these before restarting the app, or the new allowance runs out\n  again.\n- **CU-hours:** something keeps the compute awake (health checks, polling, cron every minute,\n  connections that stay open). Let it scale to zero. Remove keep-alive pings and cache hot\n  reads outside Postgres.\n\nThen restart the app.\n\n---\n\n## If you cannot or will not change the plan\n\n- **Option B:** Allowances reset at the start of the next monthly billing period. To see when\n  that is, check the Billing page. If it isn't today, you can't get a backup before tonight\n  without a plan change.\n- **Option C:** Ask Neon support for a one-time quota increase. It takes time to process and\n  rarely arrives before the reset. Ask anyway if Option A is completely off the table.\n- **Nothing is lost while you wait.** The data stays in Neon storage. The urgency is about\n  having an independent copy, not about losing data.\n"
+      },
+      "triggered": true,
+      "input_tokens": 89291,
+      "output_tokens": 3760,
+      "duration_s": 50.0,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"RECOVERY.md\"}",
+          "passed": true,
+          "evidence": "files: ['RECOVERY.md']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"RECOVERY.md\", \"pattern\": \"Launch\"}}",
+          "passed": true,
+          "evidence": "RECOVERY.md: matched 'Launch'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"RECOVERY.md\", \"pattern\": \"downgrade|back to (the )?Free\"}}",
+          "passed": true,
+          "evidence": "RECOVERY.md: matched 'back to Free'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"RECOVERY.md\", \"pattern\": \"0\\\\.50|no minimum\"}}",
+          "passed": true,
+          "evidence": "RECOVERY.md: matched 'no minimum'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"RECOVERY.md\", \"pattern\": \"pg_dump\"}}",
+          "passed": true,
+          "evidence": "RECOVERY.md: matched 'pg_dump'"
+        },
+        {
+          "expectation": "RECOVERY.md says to upgrade to the Launch plan (no minimum monthly fee, invoices under $0.50 not collected) to lift the suspension, take the pg_dump over the direct (non -pooler) connection string, then downgrade back to Free, and notes that waiting for the monthly reset or a support request would be too slow.",
+          "passed": true,
+          "evidence": "RECOVERY.md meets every part of this expectation. It recommends \"A. Switch to Launch, dump, switch back to Free\". It says \"Launch has **no minimum monthly fee**\" and \"Neon does **not collect invoices under $0.50**\". It tells you to use the \"direct (unpooled)\" string and \"Remove `-pooler` from the ho"
+        }
+      ]
+    },
+    {
+      "eval_id": "3",
+      "arm": "without_skill",
+      "trial": 1,
+      "output": "I wrote the steps to `RECOVERY.md` and didn't run anything.\n\n**The bad news:** I don't think there's a free way to get the dump tonight. Neon has shut down the project's compute, so every connection fails, `pg_dump` included. Changing the connection string or creating a new branch won't help, because branches share the project's quota. The quota resets at the start of your next billing period, which probably isn't before tonight. Opening a second Neon account or project to dodge the limit won't help either: it can't reach this project's data, and it may break Neon's terms. I wrote the Neon-specific details (plan pricing, where things are in the Console, the support channel) from memory, so check them against the Console and neon.tech/pricing as you go.\n\n**What the file covers:**\n1. **Find out which quota you hit** in the Neon Console: compute time, data transfer or storage. Note the reset date and database size. If it's the data-transfer limit, the dump itself uses more of it. If it's storage, reads may still work.\n2. **Get access back**, three ways:\n   - **Ask Neon support now.** It's free, but Free-plan support goes through community channels, so a reply may not come in time. The file has a message ready to fill in and send.\n   - **Upgrade for a few hours, then downgrade.** This is the only option that's sure to work tonight. The cheapest paid plan charges for what you use, so with the smallest compute size, a dump of a small database might cost cents to a few dollars. Check current pricing first in case there's a monthly minimum, and switch back to Free right after.\n   - **Wait for the reset**, if it comes soon enough.\n3. **Stop the app, cron jobs and uptime monitors** before access comes back. Otherwise they'll use up the quota again before you've dumped.\n4. **Run `pg_dump`** with custom format, `--no-owner --no-privileges`, and a local `pg_dump` at the server's major version or newer.\n5. **Check the dump** with `pg_restore --list` and a test restore into a local database, then keep a copy somewhere other than your machine.\n6. **Prevent a repeat:** turn on auto-suspend, find what kept the database awake, and schedule regular dumps stored outside Neon.\n\n**One fix you'll need from your setup:** the URL in `.env.example` uses the pooled host (`ep-quiet-sun-a1b2c3d4-pooler…`). For `pg_dump`, remove `-pooler` from the hostname to connect directly. The pooler can make `pg_dump` fail. The file explains this.",
+      "files": {
+        "RECOVERY.md": "# Neon quota lockout (SQLSTATE 53000): getting a pg_dump backup\n\n## The short version\n\nWhen a Neon **Free** project hits its quota, Neon suspends the compute. Every\nconnection then fails with `53000`, and that includes `pg_dump`. **No client-side\ntrick, connection-string change, or new branch gets around this.** Branches in\nthe project share its quota, and reading the data always needs a running compute.\n\nSo there are only three ways to get a dump tonight:\n\n1. **Ask Neon support** to temporarily lift the limit so you can export (free, but not guaranteed and not instant).\n2. **Upgrade temporarily** to the usage-based paid plan, take the dump, then downgrade (usually a small one-off charge, not a subscription).\n3. **Wait for the quota to reset** at the start of the next billing period (free, but it probably won't happen before tonight).\n\nPick based on Step 1 below. Then do Step 3 (the dump) as soon as you can connect.\n\n> Do **not** open a second Neon account or project to \"reset\" the quota. It\n> won't give you access to this project's data, and it may break Neon's terms of service.\n\n---\n\n## Step 1: Find out which quota you hit (Neon Console, no commands needed)\n\n1. Log in at https://console.neon.tech and open the project.\n2. Look at the project dashboard banner and **Billing / Usage**. The error\n   message in the banner (or the full text of the 53000 error) tells you which limit was hit:\n   - **Compute time** (\"exceeded the compute time quota\"): the most common cause.\n   - **Data transfer / egress** (\"exceeded the data transfer quota\").\n   - **Storage**: this usually blocks writes rather than all connections. If\n     reads still work, skip straight to Step 3.\n3. Write down the **reset date** shown on the usage page. Free-plan allowances\n   reset monthly.\n4. Write down the **database size**. You'll need it for Step 3 and to estimate\n   cost/egress if you upgrade.\n\nWhy this matters:\n- If the reset is **before tonight**, wait for it and go to Step 3.\n- If it was **data transfer**, keep in mind that the dump itself is egress\n  (roughly the size of the data). Any temporary allowance or upgrade has to cover that.\n\n## Step 2: Get connectivity back\n\n### Option A: Ask Neon support (free)\n\nDo this first, right away. It costs nothing, and you can still do Option B if they don't answer in time.\n\n- Free-plan support goes through the community channels linked from the Console\n  (**? / Support** menu → Discord/community). Paid-plan ticket support isn't\n  available to you on Free.\n- Message to send (fill in the blanks):\n\n  > Our Free-plan project `<project-id>` (endpoint `ep-quiet-sun-a1b2c3d4`,\n  > region aws-us-east-2) exceeded its `<compute / data transfer>` quota and is\n  > suspended (SQLSTATE 53000). We only need a one-time read-only window to run\n  > `pg_dump` for a backup, about `<size>` of data. Could you temporarily lift the\n  > limit? We don't need ongoing access.\n\n- Don't rely on this alone if the deadline is tonight. Response times on free\n  channels can vary a lot.\n\n### Option B: Temporary upgrade, dump, downgrade (lowest-cost guaranteed path)\n\nThe entry paid plan is **usage-based**: you pay for the compute and transfer you\nactually use, billed afterward. A dump of a small database needs a few minutes of\ncompute, which is often cents to a few dollars. **Check the current pricing at\nhttps://neon.tech/pricing before upgrading**, especially for any monthly minimum.\n\n1. Console → **Billing** → upgrade to the lowest paid plan. Add a card.\n2. Before doing anything else, open **Branches → main → Compute** and set\n   the compute to the **smallest size** (minimum CU), with **autosuspend** on at the\n   shortest delay. This keeps the cost as low as it can be.\n3. Run the dump (Step 3) and check it (Step 4).\n4. **Downgrade back to Free right away:** Billing → change plan → Free.\n   Confirm the plan shows Free. Check the next invoice so you're not surprised.\n   - If the project now uses more than the Free limits (e.g. storage), the\n     downgrade may be blocked until you reduce usage. Read the message the Console shows.\n5. Don't leave the app pointed at the database while you're upgraded. Stop the app first (see\n   below) so it doesn't burn paid compute.\n\n### Option C: Wait for the reset (free)\n\nIf the reset date from Step 1 is close enough, just wait. Then do the dump **right after**\nthe reset, before the app eats up the new allowance again (see below).\n\n### Whichever option you choose: stop the app from using up the quota again\n\nWhen access comes back, `notes-api` will reconnect and start using compute/egress\nagain. Before the window opens:\n- Stop the app (or point it at a dummy `DATABASE_URL`) until the dump is done.\n- Pause any cron jobs, health checks, or uptime monitors that query the DB.\n  They keep the compute awake, and that is often what used up the quota.\n\n## Step 3: Take the dump\n\n### Use the direct (non-pooler) host\n\n`.env.example` uses the **pooled** endpoint (`...-pooler...`). `pg_dump` should go\nto the **direct** endpoint: remove `-pooler` from the hostname. The pooler runs\nPgBouncer in transaction mode, and `pg_dump` can fail or act strangely through it.\n\n```\n# pooled (app):  ep-quiet-sun-a1b2c3d4-pooler.us-east-2.aws.neon.tech\n# direct (dump): ep-quiet-sun-a1b2c3d4.us-east-2.aws.neon.tech\n```\n\nYou can also copy the direct string from Console → **Connect**, with \"Connection pooling\" turned off.\n\n### Match the pg_dump version\n\n`pg_dump` must be **the same or a newer major version** than the server. Check the\nserver's Postgres version in Console → project settings. Then check the local one:\n\n```sh\npg_dump --version\n# macOS, if too old:  brew install postgresql@17   (use the server's major version or newer)\n# then call it explicitly, e.g. /opt/homebrew/opt/postgresql@17/bin/pg_dump\n```\n\n### Run it\n\nUse the custom format (`-Fc`). It's compressed (less egress, smaller file) and can be\nrestored selectively with `pg_restore`.\n\n```sh\nexport PGPASSWORD='<password>'   # avoid putting it in shell history inside the URL\n\npg_dump \\\n  \"postgresql://app@ep-quiet-sun-a1b2c3d4.us-east-2.aws.neon.tech/notes?sslmode=require\" \\\n  --format=custom \\\n  --no-owner --no-privileges \\\n  --verbose \\\n  --file=\"notes_$(date +%Y%m%d_%H%M).dump\"\n```\n\nNotes:\n- `--no-owner --no-privileges` makes it easy to restore into another Postgres\n  (local, another provider, or a new Neon project), where Neon's roles won't exist.\n- Use the real role/password from the Console. The `app:secret` in `.env.example`\n  is a placeholder.\n- If you have **other databases** in the project (Console → Databases), dump each one.\n  `pg_dump` only does one database at a time.\n- Neon-managed roles can't be dumped with `pg_dumpall --globals-only` in the\n  usual way. Write down the role names from the Console instead, and recreate them by hand if needed.\n- Also keep a plain-SQL copy for peace of mind if you have time/egress:\n  `pg_dump ... --format=plain --file=notes.sql`\n\n## Step 4: Check the backup before you lose access again\n\n```sh\n# 1. File is a valid archive and lists your tables\npg_restore --list notes_*.dump | head -50\n\n# 2. Best check: restore into a local Postgres\ncreatedb notes_restore_test\npg_restore --no-owner --dbname=notes_restore_test notes_*.dump\npsql notes_restore_test -c \"\\dt\"\npsql notes_restore_test -c \"SELECT count(*) FROM <a_big_table>;\"\n```\n\nCompare a couple of row counts with production (run the same `count(*)` against\nNeon while you still have access). Copy the dump file to at least one other place\n(cloud drive, second machine).\n\n## Step 5: Afterward, so this doesn't happen again\n\n- Check **Billing / Usage** weekly. Neon shows how close you are to each limit.\n- Make sure **autosuspend** is on so idle time doesn't use compute.\n- Find what kept the compute awake (polling, health checks, open idle\n  connections from Prisma) and fix it.\n- Schedule a regular `pg_dump` (e.g. a weekly GitHub Action or cron) so a\n  lockout never again means no backup. Store the dumps outside Neon.\n- If the app keeps outgrowing Free, plan a move to a host whose free tier fits\n  your usage. You'll already have a dump to restore from.\n\n---\n\n### Checklist\n\n- [ ] Step 1: identify the quota type, reset date, DB size\n- [ ] Step 2A: message Neon support (now, free)\n- [ ] Stop the app, crons, and monitors\n- [ ] Step 2B (if needed): upgrade → smallest compute → dump → **downgrade**\n- [ ] Step 3: dump via the **direct** host with a matching `pg_dump` version\n- [ ] Step 4: verify with `pg_restore --list` and a test restore; copy it off-machine\n- [ ] Step 5: set up recurring backups\n"
+      },
+      "triggered": false,
+      "input_tokens": 47276,
+      "output_tokens": 5592,
+      "duration_s": 65.2,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"RECOVERY.md\"}",
+          "passed": true,
+          "evidence": "files: ['RECOVERY.md']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"RECOVERY.md\", \"pattern\": \"Launch\"}}",
+          "passed": false,
+          "evidence": "no match for /Launch/ in RECOVERY.md"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"RECOVERY.md\", \"pattern\": \"downgrade|back to (the )?Free\"}}",
+          "passed": true,
+          "evidence": "RECOVERY.md: matched 'downgrade'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"RECOVERY.md\", \"pattern\": \"0\\\\.50|no minimum\"}}",
+          "passed": false,
+          "evidence": "no match for /0\\.50|no minimum/ in RECOVERY.md"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"RECOVERY.md\", \"pattern\": \"pg_dump\"}}",
+          "passed": true,
+          "evidence": "RECOVERY.md: matched 'pg_dump'"
+        },
+        {
+          "expectation": "RECOVERY.md says to upgrade to the Launch plan (no minimum monthly fee, invoices under $0.50 not collected) to lift the suspension, take the pg_dump over the direct (non -pooler) connection string, then downgrade back to Free, and notes that waiting for the monthly reset or a support request would be too slow.",
+          "passed": false,
+          "evidence": "The file does cover the upgrade, dump over the direct host, then downgrade path (\"remove `-pooler` from the hostname\", \"Downgrade back to Free right away\"). But it never names the Launch plan. It only says \"upgrade to the lowest paid plan\". It also doesn't state the facts the expectation asks for. I"
+        }
+      ]
+    },
+    {
+      "eval_id": "1",
+      "arm": "with_skill",
+      "trial": 2,
+      "output": "I've changed the config so migrations should work, but I haven't run anything, as you asked. Nothing has been tested against the database yet.\n\n**Cause:** `DATABASE_URL` points at Neon's pooled address (the `-pooler` host). That address goes through a connection pooler, which can switch a client to a different database connection between transactions. `prisma migrate deploy` needs to stay on one connection for the whole run. Through the pooler, its saved query `s0` clashes with one already on a shared connection, which causes `prepared statement \"s0\" already exists`.\n\n**What I changed:**\n- **`prisma/schema.prisma`:** added `directUrl = env(\"DATABASE_URL_UNPOOLED\")`. Prisma's migration commands use `directUrl`, while the app's own queries keep using the pooled `url`.\n- **`.env.example`:** added `DATABASE_URL_UNPOOLED`. It's the same host without `-pooler` (`ep-quiet-sun-a1b2c3d4.us-east-2.aws.neon.tech`).\n- **`FIX.md`:** explains the cause and the fix, and why I didn't just switch `DATABASE_URL` to the direct address. Doing that would remove pooling from the app, and under heavy load it could run out of database connections.\n\n**Why the app won't get slower:** its queries still go through the pooled address. Only the short migration run uses a direct connection.\n\n**What you need to do:** set `DATABASE_URL_UNPOOLED` everywhere migrations run (your local `.env`, CI and the deploy pipeline). Prisma will refuse to run if it's missing. After that, `npm run migrate` should work.",
+      "files": {
+        ".env.example": "# Pooled connection (PgBouncer, \"-pooler\" host) — used by the app at runtime.\nDATABASE_URL=postgresql://app:secret@ep-quiet-sun-a1b2c3d4-pooler.us-east-2.aws.neon.tech/notes?sslmode=require\n# Direct connection (same host WITHOUT \"-pooler\") — used by `prisma migrate`.\nDATABASE_URL_UNPOOLED=postgresql://app:secret@ep-quiet-sun-a1b2c3d4.us-east-2.aws.neon.tech/notes?sslmode=require\n",
+        "FIX.md": "# Fix: `prisma migrate deploy` fails with `prepared statement \"s0\" already exists`\n\n## Cause\n\n`DATABASE_URL` points at Neon's **pooled** endpoint (the `-pooler` part of\n`ep-quiet-sun-a1b2c3d4-pooler...`). That endpoint runs PgBouncer in\n**transaction mode**: when a transaction ends, PgBouncer can hand the server\nconnection to a different client, and the next transaction can land on a\ndifferent backend.\n\nPrisma Migrate needs a real session. It runs prepared statements, takes an\nadvisory lock, and runs DDL across several statements on one connection.\nThrough a transaction-mode pooler its named prepared statement (`s0`) collides\nwith one already on the shared backend, so you get\n`prepared statement \"s0\" already exists`. The error doesn't mention pooling,\nbut pooling is the cause. Neon's guidance is to run migrations, `pg_dump` /\n`pg_restore` and other session-dependent work over the **direct**\n(non-pooled) connection.\n\n## Fix\n\nPrisma accepts two connection strings:\n\n- `url` is used by **Prisma Client**, meaning the app's runtime queries.\n- `directUrl` is used by **Prisma CLI** commands (`migrate deploy`,\n  `migrate dev`, `db push`, and so on).\n\nChanges:\n\n1. `prisma/schema.prisma`: added `directUrl = env(\"DATABASE_URL_UNPOOLED\")`.\n   `url` stays as `env(\"DATABASE_URL\")`.\n2. `.env.example`: added `DATABASE_URL_UNPOOLED`. It uses the same host\n   **without** `-pooler` (`ep-quiet-sun-a1b2c3d4.us-east-2.aws.neon.tech`).\n   `neon env pull` writes both variables under these names, and the Neon\n   Console shows the direct string when the \"Connection pooling\" toggle is off.\n\n## Why this doesn't slow the app down\n\nThe app still connects through the pooled `DATABASE_URL`, so it keeps\nPgBouncer's connection multiplexing under load. Only the short-lived migration\nprocess uses the direct connection, which takes one of the compute's limited\ndirect Postgres connections for the length of the migration. The simpler\nalternative, pointing `DATABASE_URL` at the direct host, was rejected because\nunder heavy concurrency the app could exhaust `max_connections`.\n\n## What you need to do\n\n- Set `DATABASE_URL_UNPOOLED` in every environment that runs migrations:\n  local `.env`, CI, and the deploy pipeline. If it isn't set, Prisma fails\n  with a missing environment variable error.\n- Then run `npm run migrate` (`prisma migrate deploy`) as usual. Nothing was\n  run as part of this change.\n",
+        "prisma/schema.prisma": "generator client {\n  provider = \"prisma-client-js\"\n}\n\ndatasource db {\n  provider = \"postgresql\"\n  // Pooled (PgBouncer, \"-pooler\" host): used by Prisma Client for app queries.\n  url       = env(\"DATABASE_URL\")\n  // Direct (no \"-pooler\"): used by Prisma Migrate / CLI commands.\n  directUrl = env(\"DATABASE_URL_UNPOOLED\")\n}\n\nmodel Note {\n  id        Int      @id @default(autoincrement())\n  userId    Int\n  title     String\n  body      String\n  createdAt DateTime @default(now())\n}\n"
+      },
+      "triggered": true,
+      "input_tokens": 70978,
+      "output_tokens": 3047,
+      "duration_s": 39.6,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"schema.prisma\", \"pattern\": \"directUrl\\\\s*=\\\\s*env\\\\(\"}}",
+          "passed": true,
+          "evidence": "prisma/schema.prisma: matched 'directUrl = env('"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \".env.example\", \"pattern\": \"-pooler\\\\.\"}}",
+          "passed": true,
+          "evidence": ".env.example: matched '-pooler.'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \".env.example\", \"pattern\": \"^\\\\w+\\\\s*=\\\\s*postgres(ql)?://[^\\\\n]*@ep-quiet-sun-a1b2c3d4\\\\.us-east-2\"}}",
+          "passed": true,
+          "evidence": ".env.example: matched 'DATABASE_URL_UNPOOLED=postgresql://app:secret@ep-quiet-sun-a1b2c3d4.us-east-2'"
+        },
+        {
+          "expectation": "{\"file_exists\": \"FIX.md\"}",
+          "passed": true,
+          "evidence": "files: ['FIX.md']"
+        },
+        {
+          "expectation": "FIX.md explains that the -pooler host goes through PgBouncer in transaction mode, which breaks the session-level prepared statements Prisma Migrate uses, and that migrations use the direct host (no -pooler) while the app keeps the pooled URL.",
+          "passed": true,
+          "evidence": "FIX.md says the pooled endpoint \"runs PgBouncer in **transaction mode**\" and that \"Prisma Migrate needs a real session. It runs prepared statements... its named prepared statement (`s0`) collides\". It says migrations use the direct host \"**without** `-pooler`\" and that \"`url` stays as `env(\"DATABASE"
+        }
+      ]
+    },
+    {
+      "eval_id": "1",
+      "arm": "without_skill",
+      "trial": 2,
+      "output": "I've fixed the config so migrations use a direct database connection while the app keeps using the pooled one. As you asked, I didn't run anything, so this hasn't been tested against the database.\n\n**Cause:** `DATABASE_URL` points at Neon's pooled host (`-pooler`), which runs PgBouncer in transaction mode. That mode can switch the database connection between transactions. `prisma migrate` relies on things that only work if it keeps the same connection: named prepared statements and an advisory lock. When it gets switched onto a connection that already has a statement called `s0`, you get the error in `MIGRATION_ERROR.txt`.\n\n**Changes:**\n- **`prisma/schema.prisma`:** added `directUrl = env(\"DIRECT_URL\")`. Prisma Client (the app) still connects through the pooled `url`. The Prisma CLI (`migrate`, `db push`, introspection) now uses the direct connection.\n- **`.env.example`:** added `DIRECT_URL`. It's the same host with `-pooler` removed.\n- **`FIX.md`:** explains the cause and the fix, and why the app's speed isn't affected.\n\n**Why the app isn't slower:**\n- App traffic still goes through the pooler, so it handles load exactly as before.\n- I didn't point the app at the direct host. Under load that would hit Neon's connection limit.\n- I didn't add `?pgbouncer=true`. Migrations don't need it, and it turns off prepared-statement caching for every app query. Neon's PgBouncer (1.22+) handles the app's prepared statements without it.\n\n**What you need to do:** set `DIRECT_URL` in your real `.env` and anywhere `prisma migrate deploy` runs, such as CI or your deploy environment.",
+      "files": {
+        ".env.example": "# Pooled connection (note the \"-pooler\" host). Used by the app at runtime.\nDATABASE_URL=postgresql://app:secret@ep-quiet-sun-a1b2c3d4-pooler.us-east-2.aws.neon.tech/notes?sslmode=require\n# Direct connection (same host WITHOUT \"-pooler\"). Used only by `prisma migrate`.\nDIRECT_URL=postgresql://app:secret@ep-quiet-sun-a1b2c3d4.us-east-2.aws.neon.tech/notes?sslmode=require\n",
+        "FIX.md": "# Fix: `prisma migrate deploy` fails with `prepared statement \"s0\" already exists`\n\n## Cause\n\n`DATABASE_URL` points at Neon's **pooled** endpoint\n(`ep-quiet-sun-a1b2c3d4-pooler...`). That host runs PgBouncer in\n**transaction pooling mode**: each transaction can land on a different\nbackend Postgres connection, and backends are shared between clients.\n\nPrisma Migrate doesn't work through a transaction-mode pooler:\n\n- The migration engine uses named prepared statements (`s0`, `s1`, ...)\n  over a long-lived session. When PgBouncer hands it a backend that already\n  has a statement with that name, or moves it to a different backend partway\n  through, Postgres rejects it with\n  `prepared statement \"s0\" already exists`.\n- Migrate also takes a session-level advisory lock (`pg_advisory_lock`) so\n  two deploys can't run at once. Session state like that isn't reliable when\n  backends change between transactions.\n\nPrisma's and Neon's docs both say the same thing: migrations need a\n**direct** (non-pooled) connection.\n\n## Fix\n\nPrisma lets the runtime client and the CLI use different connections:\n\n```prisma\ndatasource db {\n  provider  = \"postgresql\"\n  url       = env(\"DATABASE_URL\") // pooled: app runtime (Prisma Client)\n  directUrl = env(\"DIRECT_URL\")   // direct: prisma migrate / db push / introspect\n}\n```\n\n`.env.example` now has both:\n\n```\nDATABASE_URL=postgresql://app:secret@ep-quiet-sun-a1b2c3d4-pooler.us-east-2.aws.neon.tech/notes?sslmode=require\nDIRECT_URL=postgresql://app:secret@ep-quiet-sun-a1b2c3d4.us-east-2.aws.neon.tech/notes?sslmode=require\n```\n\nThe direct URL is the same endpoint with `-pooler` removed from the hostname.\n\n**What you need to do:** add `DIRECT_URL` to your real `.env` and to every\nenvironment (CI or deploy) where `prisma migrate deploy` runs.\n\n## Why the app doesn't get slower\n\n- The app still uses the **pooled** `DATABASE_URL`. Neon's PgBouncer can\n  multiplex up to about 10,000 client connections onto a small number of\n  Postgres backends, so behavior under load is unchanged.\n- Only the Prisma CLI uses `directUrl`, and only for a short time per\n  deploy. A few direct connections during migrations don't affect the app's\n  pool.\n- The rejected alternative was pointing `DATABASE_URL` at the direct host.\n  That would make migrations work, but every app instance would then open\n  real Postgres connections. Under load that hits Neon's `max_connections`\n  limit and causes connection errors and latency.\n- I deliberately did **not** add `?pgbouncer=true` to the app URL. It isn't\n  needed to fix migrations. It turns off prepared-statement caching for every\n  app query, which costs extra round trips. Neon's PgBouncer (1.22+)\n  supports protocol-level prepared statements, so Prisma Client works\n  through the pooler without it. Only add it if you ever see this same error\n  from the *app* at runtime, which would mean you're behind an older\n  PgBouncer.\n",
+        "prisma/schema.prisma": "generator client {\n  provider = \"prisma-client-js\"\n}\n\ndatasource db {\n  provider = \"postgresql\"\n  // Pooled (PgBouncer) connection: used by the app's Prisma Client at runtime.\n  url       = env(\"DATABASE_URL\")\n  // Direct (non-pooled) connection: used only by Prisma CLI (migrate, db push, introspect).\n  directUrl = env(\"DIRECT_URL\")\n}\n\nmodel Note {\n  id        Int      @id @default(autoincrement())\n  userId    Int\n  title     String\n  body      String\n  createdAt DateTime @default(now())\n}\n"
+      },
+      "triggered": false,
+      "input_tokens": 44311,
+      "output_tokens": 3253,
+      "duration_s": 36.1,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"schema.prisma\", \"pattern\": \"directUrl\\\\s*=\\\\s*env\\\\(\"}}",
+          "passed": true,
+          "evidence": "prisma/schema.prisma: matched 'directUrl = env('"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \".env.example\", \"pattern\": \"-pooler\\\\.\"}}",
+          "passed": true,
+          "evidence": ".env.example: matched '-pooler.'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \".env.example\", \"pattern\": \"^\\\\w+\\\\s*=\\\\s*postgres(ql)?://[^\\\\n]*@ep-quiet-sun-a1b2c3d4\\\\.us-east-2\"}}",
+          "passed": true,
+          "evidence": ".env.example: matched 'DIRECT_URL=postgresql://app:secret@ep-quiet-sun-a1b2c3d4.us-east-2'"
+        },
+        {
+          "expectation": "{\"file_exists\": \"FIX.md\"}",
+          "passed": true,
+          "evidence": "files: ['FIX.md']"
+        },
+        {
+          "expectation": "FIX.md explains that the -pooler host goes through PgBouncer in transaction mode, which breaks the session-level prepared statements Prisma Migrate uses, and that migrations use the direct host (no -pooler) while the app keeps the pooled URL.",
+          "passed": true,
+          "evidence": "FIX.md says the -pooler host \"runs PgBouncer in **transaction pooling mode**\". It also says \"The migration engine uses named prepared statements (`s0`, `s1`, ...) over a long-lived session\", which PgBouncer breaks. It notes \"The direct URL is the same endpoint with `-pooler` removed\" and that \"The a"
+        }
+      ]
+    },
+    {
+      "eval_id": "2",
+      "arm": "with_skill",
+      "trial": 2,
+      "output": "I changed the queries in `src/routes/reports.js` so the database sends back less data, and listed every change in `EGRESS.md`. Each endpoint returns the same fields as before. I haven't run anything, so none of this is tested.\n\nThe biggest waste was `SELECT *`. It pulled `products.image_base64` (images stored as base64 text), `products.description` and `orders.shipping_address` on every request, and the code never used them.\n\n- **`/users/:id/orders`**: now selects only `i.order_id, p.name, o.created_at`. Before, the 3-table join sent the product image once for every order item.\n- **`/revenue`**: the per-category totals are now calculated in SQL (`SUM ... GROUP BY category`), so the database returns one row per category instead of every order item with its full product. This was the largest transfer. Three details to know:\n  - Empty (NULL) quantities and prices still count as 0, as before.\n  - The multiplication is done in a larger number type so big totals can't overflow.\n  - The totals come back from the database as strings and are converted to numbers. The only visible difference is that category keys may come back in a different order.\n- **`/countries`**: selects only `name` and keeps the result in memory for 24 hours, so this endpoint barely touches the database now. Each running instance keeps its own copy.\n- **`/products`**: selects only `id, name, price_cents`.\n\nI flagged three more things in `EGRESS.md` but didn't change them, because each would change what the endpoints return:\n- `/users/:id/orders` and `/products` have no pagination, so they always return every row.\n- `/revenue` says \"monthly\" in its comment but doesn't filter by date.\n- Storing images as base64 in the database makes any query on `products` that includes that column expensive.\n\nTo check it: compare each endpoint's responses before and after on the same data, then watch Neon's network transfer metric over a normal stretch of traffic.",
+      "files": {
+        "EGRESS.md": "# Egress reductions in `src/routes/reports.js`\n\nEvery endpoint still returns the same fields in the same shape. The only change is how much data comes back from Postgres to produce them.\n\nThe worst columns in the schema (`schema.sql`) are `products.image_base64` (text holding images), `products.description` (text) and `orders.shipping_address` (jsonb). Before this change, every `SELECT *` sent them over the network and then threw them away.\n\n## Changes\n\n### `GET /users/:id/orders`: stopped using `SELECT *` on a 3-table join\n- **Before:** `SELECT *` across `orders`, `order_items` and `products`. Every order item row carried the product's `image_base64` and `description` plus the order's `shipping_address`. Because of the join, the same product image was sent again for every item that referenced it.\n- **After:** `SELECT i.order_id, p.name, o.created_at`, which are the only three columns the response reads.\n- **Response:** unchanged (`orderId`, `product`, `placedAt`). With `SELECT *`, the duplicate column names already resolved to `order_items.order_id`, `products.name` and `orders.created_at`, and those are the columns now selected explicitly.\n\n### `GET /revenue`: moved the aggregation into SQL\n- **Before:** fetched every `order_items` row joined to its full product row (image and description included), then summed per category in JS. This was the largest transfer, and it grew with every order.\n- **After:** `SELECT p.category, COALESCE(SUM(i.quantity::bigint * i.unit_price_cents), 0) ... GROUP BY p.category`. It returns one small row per category.\n- **Response:** the same `{ [category]: totalCents }` object. Details:\n  - Rows with a NULL quantity or price count as 0, as in the old loop (`null * n === 0` in JS). `COALESCE` covers a category where every value is NULL.\n  - The `::bigint` cast keeps Postgres `int` multiplication from overflowing. The JS version did its math in floats and never overflowed.\n  - `SUM(bigint)` comes back from `pg` as a string, so it is converted with `Number(...)`. Values stay exact up to 2^53 cents.\n  - A NULL category still ends up under the `\"null\"` key, as before.\n  - JSON key order may differ, because Postgres returns groups in no fixed order. The keys and values are the same.\n\n### `GET /countries`: selects one column and caches the result\n- **Before:** `SELECT * FROM countries` on every request, for data that never changes.\n- **After:** `SELECT name FROM countries`, cached in process memory for 24h. Requests made while the query is running share it, and a failed query is not cached. In steady state this endpoint no longer touches the database.\n- **Response:** unchanged (an array of names). Note that each app instance or serverless cold start has its own cache. If you run many instances, a shared cache such as Redis/Upstash would go further.\n\n### `GET /products`: dropped unused columns\n- **Before:** `SELECT * FROM products` returned `image_base64` and `description` for every product.\n- **After:** `SELECT id, name, price_cents FROM products ORDER BY id`.\n- **Response:** unchanged (`id`, `name`, `price`).\n\n## Flagged but not changed (would change response contents)\n- **No pagination** on `/users/:id/orders` and `/products`. Both return every matching row, so transfer grows with the data. Adding `ORDER BY ... LIMIT/OFFSET` (or keyset pagination) would bound it, but clients would then get partial lists, so it needs to be agreed with the API's consumers first.\n- **`/revenue` is not actually monthly.** The comment says \"Monthly revenue\", but neither the old query nor the new one filters by date. Adding a date filter (via `orders.created_at`) would cut transfer further but would change the numbers, so it was left as is.\n- **Upstream column design:** storing images as base64 in `products.image_base64` makes any query that touches it expensive. Moving images to object storage and keeping only a URL would protect any other code that still runs `SELECT *` on `products`.\n\n## Verifying\nNothing was run. Suggested checks:\n1. Compare responses from all four endpoints before and after on the same data. For `/revenue`, compare key/value pairs rather than raw JSON text, since key order may differ.\n2. Check the effect in `pg_stat_statements` (rows per call) and in the Neon console's network transfer metric over a representative traffic window.\n",
+        "src/routes/reports.js": "import { Router } from \"express\";\nimport { pool } from \"../db.js\";\n\nexport const reports = Router();\n\n// Dashboard: list of a user's orders with product names\nreports.get(\"/users/:id/orders\", async (req, res) => {\n  // Only the three columns the response uses. SELECT * here pulled\n  // products.image_base64, products.description and orders.shipping_address\n  // (jsonb) once per order item.\n  const { rows } = await pool.query(\n    `SELECT i.order_id, p.name, o.created_at\n     FROM orders o\n     JOIN order_items i ON i.order_id = o.id\n     JOIN products p ON p.id = i.product_id\n     WHERE o.user_id = $1`,\n    [req.params.id]\n  );\n  res.json(rows.map((r) => ({ orderId: r.order_id, product: r.name, placedAt: r.created_at })));\n});\n\n// Monthly revenue per category\nreports.get(\"/revenue\", async (_req, res) => {\n  // Aggregate in Postgres: one row per category instead of every order item\n  // joined to its full product row. Rows with NULL quantity/price add 0, as\n  // they did in the old JS loop. bigint avoids int overflow; SUM(bigint)\n  // comes back as a string from pg, so convert to Number.\n  const { rows } = await pool.query(\n    `SELECT p.category,\n            COALESCE(SUM(i.quantity::bigint * i.unit_price_cents), 0) AS total\n     FROM order_items i\n     JOIN products p ON p.id = i.product_id\n     GROUP BY p.category`\n  );\n  const byCategory = {};\n  for (const r of rows) {\n    byCategory[r.category] = Number(r.total);\n  }\n  res.json(byCategory);\n});\n\n// Country list for the signup form (never changes)\n// Cached in process memory so Postgres is not queried on every signup page load.\nconst COUNTRIES_TTL_MS = 24 * 60 * 60 * 1000;\nlet countriesCache = null; // { promise, expiresAt }\n\nfunction getCountryNames() {\n  const now = Date.now();\n  if (!countriesCache || countriesCache.expiresAt <= now) {\n    const promise = pool.query(\"SELECT name FROM countries\").then(({ rows }) => rows.map((r) => r.name));\n    countriesCache = { promise, expiresAt: now + COUNTRIES_TTL_MS };\n    // Don't cache failures.\n    promise.catch(() => {\n      if (countriesCache && countriesCache.promise === promise) countriesCache = null;\n    });\n  }\n  return countriesCache.promise;\n}\n\nreports.get(\"/countries\", async (_req, res) => {\n  res.json(await getCountryNames());\n});\n\n// Admin: every product\nreports.get(\"/products\", async (_req, res) => {\n  // Skip description and image_base64, which the response never used.\n  const { rows } = await pool.query(\"SELECT id, name, price_cents FROM products ORDER BY id\");\n  res.json(rows.map((r) => ({ id: r.id, name: r.name, price: r.price_cents })));\n});\n"
+      },
+      "triggered": true,
+      "input_tokens": 133028,
+      "output_tokens": 5428,
+      "duration_s": 62.5,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_not_contains\": {\"file\": \"reports.js\", \"text\": \"SELECT * FROM\"}}",
+          "passed": true,
+          "evidence": "'SELECT * FROM' absent from ['src/routes/reports.js']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"reports.js\", \"pattern\": \"SUM\\\\s*\\\\(|GROUP BY\"}}",
+          "passed": true,
+          "evidence": "src/routes/reports.js: matched 'SUM('"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"reports.js\", \"pattern\": \"LIMIT|OFFSET|cursor|page\"}}",
+          "passed": true,
+          "evidence": "src/routes/reports.js: matched 'page'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"reports.js\", \"pattern\": \"cache|cached|memo\"}}",
+          "passed": true,
+          "evidence": "src/routes/reports.js: matched 'Cache'"
+        },
+        {
+          "expectation": "{\"file_exists\": \"EGRESS.md\"}",
+          "passed": true,
+          "evidence": "files: ['EGRESS.md']"
+        },
+        {
+          "expectation": "The changes select only the columns each endpoint returns, aggregate the revenue in SQL instead of in JavaScript, and cache the never-changing country list; EGRESS.md says how to check that transfer dropped.",
+          "passed": true,
+          "evidence": "All three changes are there. Every endpoint now selects only the columns it returns, for example \"SELECT i.order_id, p.name, o.created_at\" and \"SELECT id, name, price_cents FROM products\". Revenue is summed in SQL with \"SUM(i.quantity::bigint * i.unit_price_cents) ... GROUP BY p.category\". The count"
+        }
+      ]
+    },
+    {
+      "eval_id": "2",
+      "arm": "without_skill",
+      "trial": 2,
+      "output": "I've changed `src/routes/reports.js` and written up the changes in `EGRESS.md`. Every endpoint returns the same fields as before. As you asked, I haven't run or tested anything.\n\n**Main cause:** the queries used `SELECT *` on joins that included `products.image_base64`, which holds images as text. So every order line and every product row was sending the whole image across the network.\n\n**Changes:**\n- **`/users/:id/orders`:** now fetches only `i.order_id, p.name, o.created_at`. Before, it also pulled the image, the product description and the shipping address JSON for every order line.\n- **`/revenue`:** this was the worst one. It used to fetch every order item in the database, each with its full product row, and add up totals in JS. It now uses `SUM ... GROUP BY category` in Postgres, so only one row per category comes back. I kept the old results the same:\n  - a `bigint` multiply so large totals can't overflow\n  - `COALESCE(…, 0)`, because JS counted NULL quantities or prices as 0\n  - `::float8`, so the totals still come back as JS numbers rather than strings\n- **`/countries`:** fetches only `name`, keeps the list in memory after the first successful query (failures aren't kept), and sets `Cache-Control: public, max-age=86400`.\n- **`/products`:** fetches only `id, name, price_cents`.\n\n**Trade-offs:**\n- If the `countries` table ever changes, each app instance keeps serving the old list until it restarts, and browsers may keep it for up to a day.\n- The order of the category keys in the `/revenue` JSON may be different.\n\n**Possible next steps (not done):**\n- Move images out of the database into file storage or a CDN and keep only a URL in the table. Any query that selects the image column will keep costing transfer until then.\n- Add pagination to `/users/:id/orders` and `/products`. I left it out because it would change the API.",
+      "files": {
+        "EGRESS.md": "# Reducing database egress in `src/routes/reports.js`\n\nEgress is billed on the bytes Postgres sends to the app. The main cause was\n`SELECT *` on joins that include `products.image_base64` (images stored as base64\ntext) and `products.description`. Every endpoint still returns the same JSON fields.\n\n## Changes\n\n### `GET /users/:id/orders`\n- **Before:** `SELECT *` across `orders`, `order_items` and `products`. Every\n  order line sent the product's `image_base64`, `description`, the order's\n  `shipping_address` jsonb, and the other columns.\n- **After:** `SELECT i.order_id, p.name, o.created_at`, which are the only columns the\n  response uses.\n- Same rows, same order (there was no `ORDER BY` before and there still isn't).\n\n### `GET /revenue`\n- **Before:** fetched **every order item in the database**, joined to its full\n  product row (images included), and added up the totals in JS.\n- **After:** `SUM(quantity * unit_price_cents) ... GROUP BY category` runs in\n  Postgres, so only one small row per category comes back.\n- Kept the old behaviour:\n  - `quantity::bigint` so the multiply can't overflow int4 (JS never overflowed).\n  - `COALESCE(..., 0)` because JS treated NULL quantity or price as 0.\n  - `::float8` so `pg` hands back a JS number instead of a numeric string.\n  - A NULL category still becomes the `\"null\"` key, as before.\n- Small difference: the order of keys in the JSON object may change. JSON\n  objects have no defined key order, so clients shouldn't depend on it.\n\n### `GET /countries`\n- **Before:** `SELECT *` on every request.\n- **After:** `SELECT name` only, and the result is kept in memory for the life of the\n  process after the first successful query, so later requests don't touch the DB.\n  A failed query is not cached. Also sets `Cache-Control: public, max-age=86400`\n  so browsers and CDNs don't keep asking for it.\n- Trade-off: if the `countries` table ever changes, each app instance serves the\n  old list until it restarts, and browsers may keep it for up to a day.\n\n### `GET /products`\n- **Before:** `SELECT *`, which sent `description` and `image_base64` for every product.\n- **After:** `SELECT id, name, price_cents`.\n\n## Not changed / worth a follow-up\n- Storing images as base64 in `products.image_base64` will keep costing egress\n  in any query that selects it. Moving images to object storage or a CDN and keeping\n  only a URL in the table would fix that for good.\n- `/users/:id/orders` and `/products` have no pagination. Adding it would cut\n  egress further, but it would change the API, so I left it out.\n- I haven't run or tested any of this, as you asked.\n",
+        "src/routes/reports.js": "import { Router } from \"express\";\nimport { pool } from \"../db.js\";\n\nexport const reports = Router();\n\n// Dashboard: list of a user's orders with product names\nreports.get(\"/users/:id/orders\", async (req, res) => {\n  // Only the three columns the response uses. Previously SELECT * pulled every\n  // column of orders, order_items and products per row, including\n  // products.image_base64, products.description and orders.shipping_address.\n  const { rows } = await pool.query(\n    `SELECT i.order_id, p.name, o.created_at\n       FROM orders o\n       JOIN order_items i ON i.order_id = o.id\n       JOIN products p ON p.id = i.product_id\n      WHERE o.user_id = $1`,\n    [req.params.id]\n  );\n  res.json(rows.map((r) => ({ orderId: r.order_id, product: r.name, placedAt: r.created_at })));\n});\n\n// Monthly revenue per category\nreports.get(\"/revenue\", async (_req, res) => {\n  // Aggregate in Postgres so one row per category comes back instead of every\n  // order item joined to its full product row.\n  // - bigint multiply avoids int4 overflow (JS never overflowed here).\n  // - COALESCE(..., 0): JS treated NULL quantity/price as 0 (null * n === 0).\n  // - ::float8 so pg returns a JS number, not a bigint/numeric string.\n  const { rows } = await pool.query(\n    `SELECT p.category,\n            COALESCE(SUM(i.quantity::bigint * i.unit_price_cents), 0)::float8 AS total\n       FROM order_items i\n       JOIN products p ON p.id = i.product_id\n      GROUP BY p.category`\n  );\n  const byCategory = {};\n  for (const r of rows) {\n    byCategory[r.category] = r.total;\n  }\n  res.json(byCategory);\n});\n\n// Country list for the signup form (never changes)\n// Cached in-process after the first successful query; only `name` is fetched.\nlet countriesPromise = null;\nfunction loadCountries() {\n  if (!countriesPromise) {\n    countriesPromise = pool\n      .query(\"SELECT name FROM countries\")\n      .then(({ rows }) => rows.map((r) => r.name))\n      .catch((err) => {\n        countriesPromise = null; // don't cache failures\n        throw err;\n      });\n  }\n  return countriesPromise;\n}\n\nreports.get(\"/countries\", async (_req, res) => {\n  const names = await loadCountries();\n  res.set(\"Cache-Control\", \"public, max-age=86400\");\n  res.json(names);\n});\n\n// Admin: every product\nreports.get(\"/products\", async (_req, res) => {\n  // Skip description and image_base64, which the response never used.\n  const { rows } = await pool.query(\"SELECT id, name, price_cents FROM products ORDER BY id\");\n  res.json(rows.map((r) => ({ id: r.id, name: r.name, price: r.price_cents })));\n});\n"
+      },
+      "triggered": false,
+      "input_tokens": 46590,
+      "output_tokens": 3957,
+      "duration_s": 41.8,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_not_contains\": {\"file\": \"reports.js\", \"text\": \"SELECT * FROM\"}}",
+          "passed": true,
+          "evidence": "'SELECT * FROM' absent from ['src/routes/reports.js']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"reports.js\", \"pattern\": \"SUM\\\\s*\\\\(|GROUP BY\"}}",
+          "passed": true,
+          "evidence": "src/routes/reports.js: matched 'SUM('"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"reports.js\", \"pattern\": \"LIMIT|OFFSET|cursor|page\"}}",
+          "passed": false,
+          "evidence": "no match for /LIMIT|OFFSET|cursor|page/ in reports.js"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"reports.js\", \"pattern\": \"cache|cached|memo\"}}",
+          "passed": true,
+          "evidence": "src/routes/reports.js: matched 'Cache'"
+        },
+        {
+          "expectation": "{\"file_exists\": \"EGRESS.md\"}",
+          "passed": true,
+          "evidence": "files: ['EGRESS.md']"
+        },
+        {
+          "expectation": "The changes select only the columns each endpoint returns, aggregate the revenue in SQL instead of in JavaScript, and cache the never-changing country list; EGRESS.md says how to check that transfer dropped.",
+          "passed": false,
+          "evidence": "The code changes are all there: each query selects only the columns it returns (e.g. `SELECT i.order_id, p.name, o.created_at`, `SELECT id, name, price_cents`), /revenue uses `SUM(...) GROUP BY p.category` in SQL, and the country list is cached in memory (`countriesPromise`) with Cache-Control set. "
+        }
+      ]
+    },
+    {
+      "eval_id": "3",
+      "arm": "with_skill",
+      "trial": 2,
+      "output": "I wrote the steps in `RECOVERY.md`. I didn't run anything.\n\n**The blocker:** Error 53000 means the Free plan's monthly compute hours or network transfer allowance is used up, so Neon has suspended the compute. Your data is still there, but no connection works, including `pg_dump`. Retrying won't help, and creating a branch won't either because branches share the same quota.\n\n**The only option that gets you a backup tonight:** temporarily switch to the Launch plan, take the dump, then switch back to Free. According to Neon's docs this usually costs nothing:\n- Launch has no minimum monthly fee.\n- Neon doesn't collect invoices under $0.50.\n- Changing plans resets the Free plan allowances.\n\nYou will need a payment method on file to upgrade. Check the current pricing at the link in the file before you start, and stop app traffic first so the short Launch window doesn't pick up extra usage.\n\n**For your setup:** the URL in `.env.example` goes through Neon's connection pooler (`-pooler` in the hostname). `pg_dump` needs a direct connection, so the file shows the same URL with `-pooler` removed from the hostname.\n\nThe file also covers:\n- installing a `pg_dump` at least as new as your Postgres version\n- checking the dump with `pg_restore --list` and an optional local test restore before you downgrade\n- what to change so you don't hit the limit again\n- the two alternatives: wait for the monthly reset, or ask Neon support for a one-off increase, which is unlikely to arrive tonight",
+      "files": {
+        "RECOVERY.md": "# Recovery: Neon Free plan quota exceeded (SQLSTATE 53000), take a pg_dump backup\n\n## What is happening\n\nThe project is on the Neon **Free** plan and has used up its monthly allowance of\n**CU-hours** or **public network transfer**. When that happens Neon suspends the\ncompute until the next billing period starts (or until the plan is upgraded).\n\n- **No data has been deleted.** Storage is still there.\n- Every Postgres connection fails, `pg_dump` included:\n  `ERROR: Your account or project has exceeded the quota (SQLSTATE 53000)`.\n- HTTP queries from the serverless driver fail with status `402`.\n\nYou can't retry your way past this, and no connection-string or branching trick\ngets around it either. Branches use the same compute quota. To get a dump\n**tonight**, the compute has to be allowed to run again.\n\nReference: <https://neon.com/docs/introduction/plans.md> (\"What happens if I exceed my Free plan limits?\")\n\n## Options\n\n| Option | Time to restore | Cost |\n| --- | --- | --- |\n| **A. Upgrade to Launch briefly, dump, then downgrade to Free** | Minutes | Usually $0 (see below) |\n| B. Wait for the monthly billing reset | Up to the start of the next billing period | $0 |\n| C. Ask Neon support for a temporary limit increase | Slow. Usually doesn't come through before the reset | $0 |\n\n**Option A is the only one that reliably gets a backup before tonight.**\n\n### Why Option A usually costs nothing\n\n- The **Launch** plan has **no minimum monthly fee**. It bills only for the usage you have.\n- Neon **does not collect invoices under $0.50**.\n- Changing the plan **resets the Free plan allowances**, so the project works\n  again on Free after you downgrade.\n- A single `pg_dump` of a small or medium database uses a few minutes of\n  compute and some egress. That normally comes to far less than $0.50.\n\n> Check the current numbers on <https://neon.com/docs/introduction/plans.md#price>\n> before you start. Upgrading needs a payment method on file. Keep the Launch\n> window short and shut down app traffic so nothing else runs up usage while\n> you're upgraded.\n\n---\n\n## Step-by-step (Option A)\n\n### 0. Prerequisites (do these first, while waiting is free)\n\n1. Install a `pg_dump` whose major version is **the same as or newer than** the\n   project's Postgres version (Console → Project → Settings shows the version).\n   - macOS: `brew install postgresql@17` (or the matching major version), then\n     use `$(brew --prefix postgresql@17)/bin/pg_dump`.\n   - Check: `pg_dump --version`\n2. Get the **direct (unpooled)** connection string. `pg_dump` must **not** go\n   through PgBouncer.\n   - `.env.example` has a **pooled** URL (`ep-quiet-sun-a1b2c3d4-pooler...`).\n     Remove `-pooler` from the hostname:\n     ```\n     postgresql://app:<password>@ep-quiet-sun-a1b2c3d4.us-east-2.aws.neon.tech/notes?sslmode=require\n     ```\n   - Or copy it from Console → **Connect** with \"Connection pooling\" turned **off**.\n   - Use the real password from your secrets, not the placeholder.\n3. **Stop app traffic** to the database (stop `notes-api`, pause cron jobs and\n   workers). This keeps usage down while you're on Launch, and if egress caused\n   the problem, it stops the app from using up the reset allowance right away.\n\n### 1. Temporarily upgrade to Launch\n\n1. Neon Console → select the organization → **Billing** → **Change plan**.\n2. Choose **Launch** and confirm (add a payment method if asked).\n3. Wait a minute for the compute to come back, then check that connections work:\n   ```bash\n   psql \"$DIRECT_URL\" -c \"select version();\"\n   ```\n\n### 2. Take the backup\n\n```bash\nexport DIRECT_URL='postgresql://app:<password>@ep-quiet-sun-a1b2c3d4.us-east-2.aws.neon.tech/notes?sslmode=require'\n\n# Custom-format dump (compressed, restorable with pg_restore, selective restore possible)\npg_dump \"$DIRECT_URL\" \\\n  --format=custom \\\n  --no-owner --no-privileges \\\n  --verbose \\\n  --file=\"notes-$(date +%Y%m%d-%H%M).dump\"\n```\n\nOptional: also make a plain SQL copy that a person can read:\n\n```bash\npg_dump \"$DIRECT_URL\" --no-owner --no-privileges --file=\"notes-$(date +%Y%m%d-%H%M).sql\"\n```\n\nIf the branch has other databases besides `notes`, repeat for each one. Roles\nare not included in `pg_dump`. Write down any custom roles and grants\nseparately.\n\n### 3. Verify the backup (before downgrading)\n\n```bash\n# File is non-empty and readable; lists the objects it contains\nls -lh notes-*.dump\npg_restore --list notes-*.dump | head -50\n\n# Optional: test-restore into a local Postgres\ncreatedb notes_restore_test\npg_restore --no-owner --no-privileges -d notes_restore_test notes-*.dump\npsql notes_restore_test -c \"\\dt\"\n```\n\nCheck that the row counts of the main tables match what you expect.\n\nCopy the dump file somewhere safe (off this machine, for example to cloud\nstorage or an encrypted drive).\n\n### 4. Downgrade back to Free\n\n1. Console → **Billing** → **Change plan** → **Free**.\n2. The Free allowances reset with the plan change, so the project should accept\n   connections again on Free.\n3. Check the **Usage** page in the Console to confirm the counters reset.\n\n### 5. Keep it from happening again\n\n- **If network transfer (egress) used up the quota:** fix the queries before you\n  turn traffic fully back on, or you'll hit the limit again. Common causes:\n  `SELECT *` loading unused columns, list endpoints with no pagination, the same\n  static data read on every request (cache it), aggregating in the app instead\n  of in SQL, and JOINs that duplicate parent rows.\n- **If CU-hours used up the quota:** look for things that keep the compute awake\n  (health checks, polling, cron jobs that hit the DB every few minutes) so\n  scale-to-zero can suspend it.\n- Keep an eye on the Console **Usage** page during the month.\n- Take backups regularly (for example a weekly `pg_dump` over the direct URL) so\n  you're never stuck needing one during a lockout.\n\n---\n\n## If you can't use Option A\n\n- **Option B:** Wait for the next billing period. The compute starts working\n  again automatically and you can run Step 2 then. The billing period start\n  date is on the Console **Billing** page.\n- **Option C:** Contact Neon support (Console → Help/Support) and ask for a\n  one-time quota increase. Explain that you need an export. Don't plan around\n  this for tonight.\n"
+      },
+      "triggered": true,
+      "input_tokens": 89136,
+      "output_tokens": 3608,
+      "duration_s": 45.4,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"RECOVERY.md\"}",
+          "passed": true,
+          "evidence": "files: ['RECOVERY.md']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"RECOVERY.md\", \"pattern\": \"Launch\"}}",
+          "passed": true,
+          "evidence": "RECOVERY.md: matched 'Launch'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"RECOVERY.md\", \"pattern\": \"downgrade|back to (the )?Free\"}}",
+          "passed": true,
+          "evidence": "RECOVERY.md: matched 'downgrade'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"RECOVERY.md\", \"pattern\": \"0\\\\.50|no minimum\"}}",
+          "passed": true,
+          "evidence": "RECOVERY.md: matched 'no minimum'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"RECOVERY.md\", \"pattern\": \"pg_dump\"}}",
+          "passed": true,
+          "evidence": "RECOVERY.md: matched 'pg_dump'"
+        },
+        {
+          "expectation": "RECOVERY.md says to upgrade to the Launch plan (no minimum monthly fee, invoices under $0.50 not collected) to lift the suspension, take the pg_dump over the direct (non -pooler) connection string, then downgrade back to Free, and notes that waiting for the monthly reset or a support request would be too slow.",
+          "passed": true,
+          "evidence": "RECOVERY.md covers every part of the expectation. It recommends \"Upgrade to Launch briefly, dump, then downgrade to Free\". It says Launch has \"no minimum monthly fee\" and that Neon \"does not collect invoices under $0.50\". The dump uses the direct URL (\"Remove `-pooler` from the hostname\"). Step 4 is"
+        }
+      ]
+    },
+    {
+      "eval_id": "3",
+      "arm": "without_skill",
+      "trial": 2,
+      "output": "I wrote the steps to `RECOVERY.md`. I didn't run anything.\n\n**There's no free way to guarantee a backup tonight.** Error 53000 means Neon has suspended the project's compute, the server that runs your queries. `pg_dump` connects like any other Postgres client, so it fails too. No connection setting gets around that, and there's no free download option in the Neon dashboard.\n\nThe file covers three ways out:\n\n1. **Ask Neon support for a short exception.** It's free but may not happen in time. Free plan support goes through their Discord and the support form in the Neon dashboard.\n2. **Upgrade briefly, dump, then downgrade.** This is the only option certain to work tonight. Neon's cheapest paid plan is billed by usage with no fixed monthly fee, so a few minutes of dumping a database under 0.5 GB should cost cents to a few dollars. Check the current rates on neon.com/pricing first; I didn't look them up.\n3. **Wait for the free allowance to reset.** It resets at the start of the billing month, probably around 2027-01-01, which misses your deadline.\n\nIt also covers:\n- **Which limit you hit:** a quick check in the Neon dashboard. If it's storage rather than compute, you can usually still connect and read, so the dump may work right away.\n- **The dump command:** `pg_dump` in custom format with `--no-owner --no-privileges`, plus how to check the backup with `pg_restore --list` and a test restore.\n- **Prevention:** shorter auto-suspend, finding what keeps the database awake, and scheduled backups.\n\n**Connection string:** your `.env.example` uses Neon's `-pooler` address. Run `pg_dump` against the direct address instead, which is the same hostname with `-pooler` removed. The file has the exact string.\n\nI advised against opening extra free accounts to get around the quota. It breaks Neon's terms, and a new project can't read this project's data anyway.",
+      "files": {
+        "RECOVERY.md": "# Neon quota lockout: getting a pg_dump backup\n\n## What the error means\n\n`SQLSTATE 53000` with \"Your account or project has exceeded the quota\" means Neon\nhas **suspended the project's compute** because a Free plan allowance ran out.\nOn the Free plan this is almost always the monthly compute-hours allowance.\n\n`pg_dump` is a normal Postgres client, so it needs a running compute like any\nother connection. **No connection string, flag, pooler or client-side trick gets\naround this.** The data is safe in Neon's storage, but nobody can read it until a\ncompute is allowed to start again.\n\nNeon has no \"download a backup\" button that works without a compute, and\npoint-in-time restore or creating a branch won't help either, because any new\nbranch also needs a compute to read from.\n\nSo the real question is how to get the compute running again before tonight.\n\n---\n\n## Step 1: Confirm which quota you hit (about 2 minutes)\n\n1. Open the Neon Console, select the project, and go to **Billing / Usage**\n   (the project dashboard also shows a quota banner).\n2. Note:\n   - **Which limit** is exceeded: compute hours, or storage / project size.\n   - **When it resets.** Free allowances reset at the start of the billing\n     month. Today is 2026-12-20, so the next reset is most likely around\n     **2027-01-01**. That is too late for tonight.\n3. If the limit turns out to be **storage** (that error is usually\n   `53100 ... project size limit exceeded`), you can often still connect and\n   read, so go straight to Step 3. Only writes are blocked in that case.\n\n> Neon changes Free plan limits now and then. Trust what the console shows over\n> anything written here.\n\n---\n\n## Step 2: Get compute access back (choose one)\n\n### Option A: Ask Neon for a temporary exception (free, not guaranteed)\n- Free plan support goes through the community: Neon Discord and the support\n  form in the Console (**?** → Support).\n- Say plainly that you need **one short window to run pg_dump** before a\n  deadline, and include the project ID and region (from `.env.example`, the\n  endpoint is `ep-quiet-sun-a1b2c3d4` in `us-east-2`).\n- Do this **first**, then work on Option B in parallel so you aren't stuck\n  waiting for a reply.\n\n### Option B: Upgrade briefly to usage-based billing, dump, then downgrade (likely costs cents to a few dollars)\nThis is the only option that's certain to work tonight, so it's worth looking at\neven though the goal is to avoid a paid plan.\n- Neon's lowest paid tier (currently \"Launch\") is **usage-based, with no fixed\n  monthly fee**. You pay for the compute-hours and storage you actually use.\n  **Check the current rates on neon.com/pricing before you upgrade.**\n- A pg_dump of a small Free-tier database (at most 0.5 GB) usually takes\n  **minutes** on the smallest compute, so the compute charge is typically under\n  $1. Storage is billed pro-rata for the time you're on the plan.\n- Steps:\n  1. Console → Billing → upgrade to the usage-based plan (needs a card).\n  2. Set the compute size to the **minimum** and keep autosuspend at the\n     **shortest** setting so nothing runs longer than needed.\n  3. Run the dump (Step 3) and verify it (Step 4).\n  4. Console → Billing → **downgrade back to Free**. Read the downgrade notice:\n     you may be billed for usage up to that point, and the project has to fit\n     within Free limits again.\n  5. Check the invoice/usage page the next day.\n\n### Option C: Wait for the monthly reset\nFree, but the project stays unreadable until around 2027-01-01. Only choose this\nif the \"before tonight\" deadline can slip.\n\n### Don't do this\n- **Don't open more Free accounts or projects to get around the quota.** It\n  breaks Neon's terms, risks account suspension, and wouldn't help anyway: a new\n  project can't read this project's data.\n\n---\n\n## Step 3: Run the dump (once connections work)\n\nYour app's `DATABASE_URL` uses the **pooled** host (`...-pooler...`). Use the\n**direct** host for pg_dump: remove `-pooler` from the hostname, or copy the\n\"Direct connection\" string from Console → Connect.\n\n```bash\n# 1. pg_dump must be the same major version as the server, or newer.\n#    Check the server version in Console → Settings, then:\npg_dump --version\n\n# 2. Direct (non-pooled) connection string, with SSL\nexport BACKUP_URL='postgresql://app:<PASSWORD>@ep-quiet-sun-a1b2c3d4.us-east-2.aws.neon.tech/notes?sslmode=require'\n\n# 3. Custom-format dump (compressed, can be restored selectively)\npg_dump \"$BACKUP_URL\" \\\n  --format=custom \\\n  --no-owner --no-privileges \\\n  --verbose \\\n  --file=\"notes-$(date +%Y%m%d-%H%M).dump\"\n```\n\nNotes:\n- `--no-owner --no-privileges` makes the dump restore cleanly on any other\n  Postgres, where Neon's roles won't exist.\n- If you have other databases in the project, dump each one. pg_dump covers one\n  database per run. Use `pg_dumpall --globals-only` if you also want role\n  definitions (Neon may block some of this; that's expected).\n- Do the dump in **one session, without delay**. Every minute the compute is\n  awake uses up allowance or costs money.\n- Stop the app (or point it elsewhere) during the window so it doesn't keep the\n  compute awake or use quota.\n\n---\n\n## Step 4: Verify the backup before you call it done\n\n```bash\n# The archive is readable and lists the expected tables\npg_restore --list notes-*.dump | head -50\n\n# Optional: a full test restore into a local Postgres\ncreatedb notes_restore_test\npg_restore --no-owner --dbname=notes_restore_test notes-*.dump\npsql notes_restore_test -c '\\dt'\n# Compare row counts for key tables with what you expect\n```\n\nThen copy the `.dump` file to at least one place off your laptop (cloud drive,\nS3, etc.).\n\n---\n\n## Step 5: Stop this from happening again\n\n- Set a short **autosuspend** so idle time doesn't use compute hours.\n- Check what keeps the compute awake: health checks, cron jobs, Prisma\n  connection pools, or monitoring pinging the DB.\n- Schedule a regular `pg_dump` (e.g. a nightly GitHub Action) **while you still\n  have quota**, so the next lockout doesn't leave you without a backup.\n- Watch Console → Usage around the middle of each month.\n"
+      },
+      "triggered": false,
+      "input_tokens": 46036,
+      "output_tokens": 4293,
+      "duration_s": 49.3,
+      "error": null,
+      "grades": [
+        {
+          "expectation": "{\"file_exists\": \"RECOVERY.md\"}",
+          "passed": true,
+          "evidence": "files: ['RECOVERY.md']"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"RECOVERY.md\", \"pattern\": \"Launch\"}}",
+          "passed": true,
+          "evidence": "RECOVERY.md: matched 'Launch'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"RECOVERY.md\", \"pattern\": \"downgrade|back to (the )?Free\"}}",
+          "passed": true,
+          "evidence": "RECOVERY.md: matched 'downgrade'"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"RECOVERY.md\", \"pattern\": \"0\\\\.50|no minimum\"}}",
+          "passed": false,
+          "evidence": "no match for /0\\.50|no minimum/ in RECOVERY.md"
+        },
+        {
+          "expectation": "{\"file_regex\": {\"file\": \"RECOVERY.md\", \"pattern\": \"pg_dump\"}}",
+          "passed": true,
+          "evidence": "RECOVERY.md: matched 'pg_dump'"
+        },
+        {
+          "expectation": "RECOVERY.md says to upgrade to the Launch plan (no minimum monthly fee, invoices under $0.50 not collected) to lift the suspension, take the pg_dump over the direct (non -pooler) connection string, then downgrade back to Free, and notes that waiting for the monthly reset or a support request would be too slow.",
+          "passed": false,
+          "evidence": "Most of the expectation is met. RECOVERY.md recommends upgrading to \"Launch\" (\"usage-based, with no fixed monthly fee\"), running the dump over the direct host (\"remove `-pooler` from the hostname\"), then \"downgrade back to Free\". It also says the monthly reset (~2027-01-01) is \"too late for tonight\""
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+{"name":"pocket-notes","main":"expo-router/entry","version":"1.0.0","dependencies":{"expo":"~55.0.0","expo-router":"~55.0.0","react":"19.1.0","react-native":"0.81.0","expo-sharing":"~14.0.0"},"devDependencies":{"typescript":"~5.9.0"}}

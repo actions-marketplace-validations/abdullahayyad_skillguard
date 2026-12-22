@@ -1,0 +1,5 @@
+$ npx prisma migrate deploy
+Prisma schema loaded from prisma/schema.prisma
+Datasource "db": PostgreSQL database "notes", schema "public" at "ep-quiet-sun-a1b2c3d4-pooler.us-east-2.aws.neon.tech"
+
+Error: ERROR: prepared statement "s0" already exists

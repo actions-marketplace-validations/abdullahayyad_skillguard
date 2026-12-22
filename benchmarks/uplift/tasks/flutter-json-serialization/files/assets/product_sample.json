@@ -1,0 +1,10 @@
+{
+  "id": 4821,
+  "sku": "MUG-BLUE-12",
+  "name": "Blue ceramic mug",
+  "price": 12.5,
+  "in_stock": true,
+  "tags": ["kitchen", "ceramic"],
+  "dimensions": {"height_cm": 9.5, "diameter_cm": 8.0},
+  "discount_percent": null
+}

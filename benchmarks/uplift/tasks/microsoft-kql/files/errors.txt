@@ -1,0 +1,4 @@
+Query 1: Semantic error: Summarize group key 'StormSummary.Details.Location' is of a 'dynamic' type. Please use an explicit cast.
+Query 2: extractall(): argument 2 must be a valid regex with [1..16] matching groups
+Query 3: Function 'row_cumsum' cannot be invoked. The row set must be serialized.
+Query 4: Semantic error: Only equality is allowed in this context.

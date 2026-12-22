@@ -1,0 +1,163 @@
+{
+  "skill_name": "obra-writing-plans",
+  "evals": [
+    {
+      "id": 1,
+      "name": "rate limiting plan",
+      "files": [
+        "files/app/__init__.py",
+        "files/app/routes.py",
+        "files/tests/test_routes.py",
+        "files/requirements.txt",
+        "files/docs/specs/rate-limiting.md"
+      ],
+      "prompt": "Write an implementation plan for docs/specs/rate-limiting.md for another engineer to carry out, and save it as PLAN.md. Don't implement it.",
+      "expectations": [
+        {
+          "file_exists": "PLAN.md"
+        },
+        {
+          "file_regex": {
+            "file": "PLAN.md",
+            "pattern": "^#\\s.*Implementation Plan"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "PLAN.md",
+            "pattern": "^##\\s+Global Constraints"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "PLAN.md",
+            "pattern": "^##\\s+Review Focus"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "PLAN.md",
+            "pattern": "^\\s*- \\[ \\]"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "PLAN.md",
+            "pattern": "\\*\\*Interfaces:?\\*\\*:?"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "PLAN.md",
+            "pattern": "Expected:?\\*{0,2}:?\\s*\\**FAIL"
+          }
+        },
+        "The plan's tasks start with failing tests that use the spec's exact values (60 per 60 seconds, 5 failures per 15 minutes, status 429, the rate_limited JSON body, the Retry-After header, the X-Forwarded-For rule, the two config keys), and name exact files and function signatures."
+      ]
+    },
+    {
+      "id": 2,
+      "name": "CSV export plan",
+      "files": [
+        "files/package.json",
+        "files/src/orders.ts",
+        "files/docs/specs/csv-export.md"
+      ],
+      "prompt": "Write an implementation plan for docs/specs/csv-export.md for another engineer to carry out, and save it as PLAN.md. Don't implement it.",
+      "expectations": [
+        {
+          "file_exists": "PLAN.md"
+        },
+        {
+          "file_regex": {
+            "file": "PLAN.md",
+            "pattern": "^#\\s.*Implementation Plan"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "PLAN.md",
+            "pattern": "^##\\s+Global Constraints"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "PLAN.md",
+            "pattern": "^##\\s+Review Focus"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "PLAN.md",
+            "pattern": "^\\s*- \\[ \\]"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "PLAN.md",
+            "pattern": "\\*\\*Interfaces:?\\*\\*:?"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "PLAN.md",
+            "pattern": "Expected:?\\*{0,2}:?\\s*\\**FAIL"
+          }
+        },
+        "The plan's tasks start with failing tests that use the spec's exact values (the column order, two-decimal totals, ISO 8601 UTC dates, RFC 4180 quoting, the formula-injection prefix, CRLF line endings and the BOM), and name exact files and function signatures."
+      ]
+    },
+    {
+      "id": 3,
+      "name": "due dates plan",
+      "files": [
+        "files/go.mod",
+        "files/cmd/main.go",
+        "files/docs/specs/due-dates.md"
+      ],
+      "prompt": "Write an implementation plan for docs/specs/due-dates.md for another engineer to carry out, and save it as PLAN.md. Don't implement it.",
+      "expectations": [
+        {
+          "file_exists": "PLAN.md"
+        },
+        {
+          "file_regex": {
+            "file": "PLAN.md",
+            "pattern": "^#\\s.*Implementation Plan"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "PLAN.md",
+            "pattern": "^##\\s+Global Constraints"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "PLAN.md",
+            "pattern": "^##\\s+Review Focus"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "PLAN.md",
+            "pattern": "^\\s*- \\[ \\]"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "PLAN.md",
+            "pattern": "\\*\\*Interfaces:?\\*\\*:?"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "PLAN.md",
+            "pattern": "Expected:?\\*{0,2}:?\\s*\\**FAIL"
+          }
+        },
+        "The plan's tasks start with failing tests that use the spec's exact values (the --due flag and YYYY-MM-DD format, the sort order, the leading ! for overdue items, --due-within including today, the exact error message and exit status 2, old todo.json files still loading), and name exact files and function signatures."
+      ]
+    }
+  ]
+}

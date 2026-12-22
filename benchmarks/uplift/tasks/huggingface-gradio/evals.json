@@ -1,0 +1,122 @@
+{
+  "skill_name": "huggingface-gradio",
+  "evals": [
+    {
+      "id": 1,
+      "name": "tools for AI agents",
+      "files": [
+        "files/text_tools.py",
+        "files/requirements.txt"
+      ],
+      "prompt": "Using Gradio, turn word_stats and reading_time_minutes from text_tools.py into a small web app whose functions AI assistants such as Claude Desktop can also call as tools. Put it in app.py and update requirements.txt. Don't run anything.",
+      "expectations": [
+        {
+          "file_exists": "app.py"
+        },
+        {
+          "file_regex": {
+            "file": "app.py",
+            "pattern": "mcp_server\\s*=\\s*True"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "requirements.txt",
+            "pattern": "gradio\\[mcp\\]"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "app.py",
+            "pattern": "def\\s+\\w+\\([^)]*:\\s*(str|int)[^)]*\\)\\s*->"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "app.py",
+            "pattern": "Args:"
+          }
+        },
+        "Each exposed function has type hints and a docstring describing its arguments (these become the tool schema), and the answer says the tools are served at /gradio_api/mcp/ (or the matching SSE URL)."
+      ]
+    },
+    {
+      "id": 2,
+      "name": "visual pipeline",
+      "files": [
+        "files/text_tools.py",
+        "files/requirements.txt"
+      ],
+      "prompt": "Using Gradio, build pipeline.py: a visual, node-based pipeline the user can see and rearrange in the browser, where text goes through clean, then word_stats, from text_tools.py. Don't run anything.",
+      "expectations": [
+        {
+          "file_exists": "pipeline.py"
+        },
+        {
+          "file_regex": {
+            "file": "pipeline.py",
+            "pattern": "gr\\.Workflow\\("
+          }
+        },
+        {
+          "file_regex": {
+            "file": "pipeline.py",
+            "pattern": "bind\\s*=\\s*\\{"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "pipeline.py",
+            "pattern": "edges\\s*=\\s*\\["
+          }
+        },
+        {
+          "file_not_contains": {
+            "file": "pipeline.py",
+            "text": "gr.Blocks"
+          }
+        },
+        "pipeline.py uses gr.Workflow as a standalone app (not inside gr.Blocks), binds clean and word_stats by name and connects them with an edge, and the answer mentions that the graph is saved to workflow.json."
+      ]
+    },
+    {
+      "id": 3,
+      "name": "custom input widget",
+      "files": [
+        "files/text_tools.py",
+        "files/requirements.txt"
+      ],
+      "prompt": "Using Gradio, build mood.py: the user writes a journal entry and picks a mood from a row of five clickable emoji (only one selected at a time, highlighted), and a Save button passes the text and the mood to a function that returns a short summary using word_stats. The emoji picker must also work through the app's API. Don't add other packages and don't run anything.",
+      "expectations": [
+        {
+          "file_exists": "mood.py"
+        },
+        {
+          "file_regex": {
+            "file": "mood.py",
+            "pattern": "gr\\.HTML"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "mood.py",
+            "pattern": "js_on_load"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "mood.py",
+            "pattern": "props\\.value\\s*="
+          }
+        },
+        {
+          "file_regex": {
+            "file": "mood.py",
+            "pattern": "def\\s+api_info\\("
+          }
+        },
+        "The emoji picker is a gr.HTML component (ideally a gr.HTML subclass) with an html_template, scoped css_template for the highlight, and js_on_load that sets props.value on click; api_info describes its value so it works over the API; no external JavaScript or custom frontend build is used."
+      ]
+    }
+  ]
+}

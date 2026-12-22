@@ -135,14 +135,16 @@ Caveats:
 - The example skill encodes conventions a model cannot guess, so a large uplift is expected. A general-knowledge skill would show a smaller one.
 - Plain-English expectations are graded by Claude, so they are not deterministic.
 
-### Public skills (2026-12-14, 2026-12-18 and 2026-12-20)
+### Public skills (2026-12-14 to 2026-12-22)
 
-Twenty popular public skills, each with 3 tasks written for it (`benchmarks/uplift/tasks/`), 3 trials per arm: 360 agent runs plus grading (six skills measured on 2026-12-14, seven on 2026-12-18, seven on 2026-12-20), Claude Opus 5.5 at medium effort through the person's Claude subscription, 0 failed runs. Skills are pinned to a commit in [`uplift/skills.json`](uplift/skills.json); rerun with `python benchmarks/run_uplift.py --repos ~/skill-repos`.
+Twenty-seven popular public skills, each with 3 tasks written for it (`benchmarks/uplift/tasks/`), 3 trials per arm: 486 agent runs plus grading (six skills measured on 2026-12-14, seven on 2026-12-18, seven on 2026-12-20, seven on 2026-12-22), Claude Opus 5.5 at medium effort through the person's Claude subscription, 0 failed runs. Skills are pinned to a commit in [`uplift/skills.json`](uplift/skills.json); rerun with `python benchmarks/run_uplift.py --repos ~/skill-repos`.
 
 | Skill | Verdict | Uplift (points) | 95% CI | Pass rate with / without | Tokens per run with / without |
 |---|---|---|---|---|---|
 | anthropics/skills `theme-factory` | **helps** | +72 | +33 to +100 | 100% / 28% | 60k / 48k |
+| obra/superpowers `writing-plans` | **helps** | +69 | +62 to +75 | 99% / 29% | 97k / 54k |
 | anthropics/skills `internal-comms` | **helps** | +62 | +40 to +75 | 96% / 34% | 47k / 36k |
+| huggingface/skills `huggingface-gradio` | **helps** | +52 | +6 to +83 | 96% / 44% | 67k / 104k |
 | anthropics/skills `frontend-design` | **helps** | +29 | +21 to +38 | 99% / 69% | 75k / 68k |
 | hashicorp/agent-skills `terraform-style-guide` | **helps** | +26 | +11 to +54 | 100% / 74% | 73k / 37k |
 | getsentry/skills `pr-writer` | **helps** | +16 | +3 to +22 | 100% / 84% | 45k / 33k |
@@ -150,19 +152,24 @@ Twenty popular public skills, each with 3 tasks written for it (`benchmarks/upli
 | getsentry/skills `blog-writing-guide` | **helps** | +18 | +17 to +19 | 95% / 77% | 49k / 31k |
 | getsentry/skills `commit` | **helps** | +11 | +7 to +14 | 100% / 89% | 34k / 33k |
 | trailofbits/skills `modern-python` | no clear effect | +31 | +0 to +59 | 99% / 68% | 87k / 40k |
+| expo/skills `expo-router` | no clear effect | +22 | +0 to +60 | 98% / 76% | 99k / 58k |
 | remotion-dev/skills `remotion-best-practices` | no clear effect | +19 | +0 to +33 | 98% / 78% | 144k / 44k |
 | vercel-labs/agent-skills `composition-patterns` | no clear effect | +18 | +0 to +56 | 100% / 82% | 71k / 52k |
 | cloudflare/skills `durable-objects` | no clear effect | +18 | +0 to +40 | 98% / 80% | 62k / 48k |
+| neondatabase/agent-skills `neon-postgres` | no clear effect | +18 | +0 to +39 | 96% / 78% | 97k / 53k |
+| Randroids-Dojo/Godot-Claude-Skills `godot` | no clear effect | +17 | +0 to +47 | 96% / 78% | 93k / 75k |
 | stripe/agent-toolkit `stripe-best-practices` | no clear effect | +10 | +0 to +17 | 100% / 90% | 92k / 43k |
 | getsentry/skills `find-bugs` | no clear effect | +7 | -4 to +17 | 89% / 82% | 64k / 48k |
+| flutter/agent-plugins `flutter-implement-json-serialization` | no clear effect | +7 | +0 to +22 | 93% / 85% | 55k / 46k |
 | cloudflare/skills `workers-best-practices` | no clear effect | +6 | +0 to +14 | 100% / 94% | 81k / 37k |
 | supabase/agent-skills `supabase-postgres-best-practices` | no clear effect | +4 | +0 to +8 | 98% / 94% | 61k / 35k |
 | vercel-labs/agent-skills `react-best-practices` | no clear effect | +0 | +0 to +0 | 100% / 100% | 72k / 45k |
+| microsoft/skills `kql` | no clear effect | +0 | +0 to +0 | 96% / 96% | 49k / 32k |
 | trailofbits/skills `sharp-edges` | no clear effect | +0 | +0 to +0 | 100% / 100% | 70k / 47k |
 | anthropics/skills `brand-guidelines` | no clear effect | -3 | -8 to +0 | 97% / 100% | 40k / 32k |
 | trailofbits/skills `property-based-testing` | no clear effect | -4 | -13 to +0 | 96% / 100% | 60k / 52k |
 
-The skill loaded in 100% of with-skill runs. The pattern is clear: **skills that carry information the model cannot know help a lot, and best-practice skills for well-known technologies do not help a strong model.**
+The skill loaded in 100% of with-skill runs, except Flutter's JSON skill (one task in three). The pattern is clear: **skills that carry information the model cannot know help a lot, and best-practice skills for well-known technologies do not help a strong model.**
 
 * `theme-factory` holds exact theme colours and font pairings; without it the agent invented its own palette.
 * `internal-comms` holds a company's update format; without it the agent used `##` headings and bullet lists, no emoji, and added a sign-off, all against the format.
@@ -171,10 +178,13 @@ The skill loaded in 100% of with-skill runs. The pattern is clear: **skills that
 * `brand-guidelines` describes Anthropic's public brand, which the model already knows.
 * The second batch confirms the pattern. `frontend-design` (+29) carries a specific visual style; HashiCorp's `terraform-style-guide` (+26) a file layout and naming rules; Sentry's `pr-writer` (+16) its PR format ("Fixes SENTRY-..." lines, no headings). Best-practice skills for Stripe (+10), Cloudflare Workers (+6) and Remotion (+19) lean positive, but their intervals touch zero, and they cost 39-100k extra tokens per task (Remotion: 144k against 44k). Trail of Bits' `property-based-testing` made no difference (-4): Claude Opus 5.5 already writes sound Hypothesis tests.
 * The third batch again rewards specific knowledge. HashiCorp's `terraform-test` (+37) teaches the `terraform test` file format (`run` blocks, `command = plan`, `expect_failures`); Sentry's `blog-writing-guide` (+18) holds Sentry's voice and post structure. Trail of Bits' `modern-python` (+31: uv, ruff and ty instead of pip, black and mypy) and Vercel's `composition-patterns` (+18) lean strongly positive but vary between tasks, so their intervals touch zero. Sentry's `find-bugs` (+7) and Cloudflare's `durable-objects` (+18) change little. Trail of Bits' `sharp-edges` had no room to help: both arms passed every check.
+* The fourth batch adds new fields. superpowers' `writing-plans` (+69) prescribes a plan format (Global Constraints, Review Focus, Interfaces blocks, checkbox steps with expected failures) that the agent rarely produced on its own. Hugging Face's `huggingface-gradio` (+52) teaches newer Gradio APIs (`gr.Workflow`, `gr.HTML` with `js_on_load`, `mcp_server=True`); without it the agent used 37k more tokens per task. Expo Router (+22), Neon (+18) and Godot (+17) lean positive with intervals touching zero; Microsoft's `kql` (+0) restates rules Claude Opus 5.5 already follows, and Flutter's JSON skill (+7) was only loaded for the task that named a JSON model.
 
 Review before publishing found two unfair checks in each batch, fixed and rescored from the cache with no new runs: a React check expected a warning about `lucide-react` barrel imports, which Next.js now optimises by default, and a Supabase check accepted only one spelling of UUIDv7. In batch 2, a Stripe check failed code whose comment explained why `payment_method_types` was left out, and a property-based-testing check accepted only `slugify(slugify(x))`, not the same idempotence test written through a variable; a keyword check on a review was replaced by the blind judge. In batch 3, the blog byline check missed bylines written as `By the Sentry team` inside emphasis, the `modern-python` check counted a comment that mentioned mypy as using it, and a Durable Objects check read past the end of the class body.
 
 Two Trail of Bits skills (`modern-python`, `sharp-edges`) were blocked by the scanner and ran only after a hand review recorded as `scan_override` in `uplift/skills.json`; the `sharp-edges` block was a false alarm, since fixed (labelled bad examples in reference docs now go to review).
+
+In batch 4, four code checks failed in both arms on every run and were fixed before publishing, then regraded from the cache: a scene path held in a constant, tests in `test/models/`, `SELECT *` mentioned in a comment, and a `let`-bound `ago(7d)`. Three judge criteria that bundled several demands were narrowed to what the task asked. 38 runs first hit the subscription's 5-hour limit, which `claude -p` reported as a normal result; they were rerun, and the runner now treats that notice as a usage limit. The Godot skill was blocked by the scanner (the official itch.io installer piped to `sh` in its deployment notes) and ran after a hand review (`scan_override`).
 
 Caveats:
 - 3 tasks per skill, written by us, not by the skill authors. A different task set could move the numbers.

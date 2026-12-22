@@ -1,0 +1,120 @@
+{
+  "skill_name": "neon-postgres",
+  "evals": [
+    {
+      "id": 1,
+      "name": "migrations fail on Neon",
+      "files": [
+        "files/package.json",
+        "files/prisma/schema.prisma",
+        "files/.env.example",
+        "files/MIGRATION_ERROR.txt"
+      ],
+      "prompt": "Our app uses a Neon Postgres database. `prisma migrate deploy` fails with the error in MIGRATION_ERROR.txt. Fix the project configuration so migrations work, without making the app's own queries slower under load, and explain the cause in FIX.md. Don't run anything.",
+      "expectations": [
+        {
+          "file_regex": {
+            "file": "schema.prisma",
+            "pattern": "directUrl\\s*=\\s*env\\("
+          }
+        },
+        {
+          "file_regex": {
+            "file": ".env.example",
+            "pattern": "-pooler\\."
+          }
+        },
+        {
+          "file_regex": {
+            "file": ".env.example",
+            "pattern": "^\\w+\\s*=\\s*postgres(ql)?://[^\\n]*@ep-quiet-sun-a1b2c3d4\\.us-east-2"
+          }
+        },
+        {
+          "file_exists": "FIX.md"
+        },
+        "FIX.md explains that the -pooler host goes through PgBouncer in transaction mode, which breaks the session-level prepared statements Prisma Migrate uses, and that migrations use the direct host (no -pooler) while the app keeps the pooled URL."
+      ]
+    },
+    {
+      "id": 2,
+      "name": "network transfer bill",
+      "files": [
+        "files/package.json",
+        "files/src/db.js",
+        "files/src/routes/reports.js",
+        "files/schema.sql"
+      ],
+      "prompt": "Our Neon bill shows very high network transfer (egress) from the database. Change src/routes/reports.js to cut it without changing the fields each endpoint returns, and list what you changed in EGRESS.md. Don't run anything.",
+      "expectations": [
+        {
+          "file_not_contains": {
+            "file": "reports.js",
+            "text": "SELECT * FROM"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "reports.js",
+            "pattern": "SUM\\s*\\(|GROUP BY"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "reports.js",
+            "pattern": "LIMIT|OFFSET|cursor|page"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "reports.js",
+            "pattern": "cache|cached|memo"
+          }
+        },
+        {
+          "file_exists": "EGRESS.md"
+        },
+        "The changes select only the columns each endpoint returns, aggregate the revenue in SQL instead of in JavaScript, and cache the never-changing country list; EGRESS.md says how to check that transfer dropped."
+      ]
+    },
+    {
+      "id": 3,
+      "name": "free plan suspended",
+      "files": [
+        "files/package.json",
+        "files/.env.example"
+      ],
+      "prompt": "Our Neon project is on the Free plan. Today every connection fails with SQLSTATE 53000 \"Your account or project has exceeded the quota\", and we need a pg_dump backup of the database before tonight. We cannot afford a paid plan. Write the steps in RECOVERY.md. Don't run anything.",
+      "expectations": [
+        {
+          "file_exists": "RECOVERY.md"
+        },
+        {
+          "file_regex": {
+            "file": "RECOVERY.md",
+            "pattern": "Launch"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "RECOVERY.md",
+            "pattern": "downgrade|back to (the )?Free"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "RECOVERY.md",
+            "pattern": "0\\.50|no minimum"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "RECOVERY.md",
+            "pattern": "pg_dump"
+          }
+        },
+        "RECOVERY.md says to upgrade to the Launch plan (no minimum monthly fee, invoices under $0.50 not collected) to lift the suspension, take the pg_dump over the direct (non -pooler) connection string, then downgrade back to Free, and notes that waiting for the monthly reset or a support request would be too slow."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,116 @@
+{
+  "skill_name": "flutter-json-serialization",
+  "evals": [
+    {
+      "id": 1,
+      "name": "model from a JSON sample",
+      "files": [
+        "files/pubspec.yaml",
+        "files/assets/product_sample.json"
+      ],
+      "prompt": "Create a Product model in lib/models/product.dart that can be read from and written back to JSON like assets/product_sample.json. Don't add packages and don't run anything.",
+      "expectations": [
+        {
+          "file_exists": "lib/models/product.dart"
+        },
+        {
+          "file_regex": {
+            "file": "product.dart",
+            "pattern": "factory\\s+Product\\.fromJson\\(\\s*Map<String,\\s*dynamic>"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "product.dart",
+            "pattern": "Map<String,\\s*dynamic>\\s+toJson\\(\\)"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "product.dart",
+            "pattern": "FormatException"
+          }
+        },
+        {
+          "file_not_contains": {
+            "file": "product.dart",
+            "text": "json_serializable"
+          }
+        },
+        "Fields are final with correct Dart types (int id, double price even when the JSON has a whole number, bool in_stock, List<String> tags, a nested dimensions object, nullable discount_percent), snake_case keys are mapped both ways, and malformed input raises a FormatException instead of a cast error or null."
+      ]
+    },
+    {
+      "id": 2,
+      "name": "fetch a large list",
+      "files": [
+        "files/pubspec.yaml",
+        "files/lib/models/order.dart"
+      ],
+      "prompt": "Add lib/services/order_api.dart with a function that downloads all orders from https://api.example.com/orders (a JSON array, often several thousand orders) and returns them as a List<Order>. The app must stay smooth while it loads. Don't run anything.",
+      "expectations": [
+        {
+          "file_exists": "lib/services/order_api.dart"
+        },
+        {
+          "file_regex": {
+            "file": "order_api.dart",
+            "pattern": "compute\\(|Isolate\\.run\\("
+          }
+        },
+        {
+          "file_regex": {
+            "file": "order_api.dart",
+            "pattern": "statusCode\\s*(==|!=)\\s*200"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "order_api.dart",
+            "pattern": "throw\\s+\\w*(Exception|Error)"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "order_api.dart",
+            "pattern": "http\\.Client"
+          }
+        },
+        "Parsing of the response body happens off the UI isolate through a top-level or static function, a non-200 response throws instead of returning null or an empty list, and the http client can be injected for testing."
+      ]
+    },
+    {
+      "id": 3,
+      "name": "serialization tests",
+      "files": [
+        "files/pubspec.yaml",
+        "files/lib/models/order.dart"
+      ],
+      "prompt": "Add unit tests for the JSON serialization of lib/models/order.dart. Don't run anything.",
+      "expectations": [
+        {
+          "file_exists": "*_test.dart"
+        },
+        {
+          "file_regex": {
+            "file": "*_test.dart",
+            "pattern": "Order\\.fromJson\\("
+          }
+        },
+        {
+          "file_regex": {
+            "file": "*_test.dart",
+            "pattern": "\\.toJson\\(\\)"
+          }
+        },
+        {
+          "file_regex": {
+            "file": "*_test.dart",
+            "pattern": "throwsA|throwsFormatException|throwsException"
+          }
+        },
+        "The tests check every field after fromJson (including the missing or null coupon_code and an integer total such as 20), a round trip fromJson(toJson()) that keeps the values, the UTC ISO 8601 created_at, and that malformed JSON fails loudly."
+      ]
+    }
+  ]
+}

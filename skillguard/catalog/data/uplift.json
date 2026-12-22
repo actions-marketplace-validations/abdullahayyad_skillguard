@@ -419,6 +419,153 @@
       "tokens_with": 70335,
       "tokens_without": 47381,
       "errors": 0
+    },
+    "Randroids-Dojo/Godot-Claude-Skills/skills/godot": {
+      "task_dir": "randroids-godot",
+      "commit": "335df5d",
+      "measured": "2026-12-22",
+      "model": "claude-opus-5-5",
+      "effort": "medium",
+      "tasks": 3,
+      "trials": 3,
+      "verdict": "no clear effect",
+      "uplift": 0.171,
+      "uplift_ci95": [
+        0.0,
+        0.467
+      ],
+      "pass_rate_with": 0.956,
+      "pass_rate_without": 0.784,
+      "trigger_rate": 1.0,
+      "tokens_with": 93354,
+      "tokens_without": 74818,
+      "errors": 0
+    },
+    "obra/superpowers/skills/writing-plans": {
+      "task_dir": "obra-writing-plans",
+      "commit": "522986d",
+      "measured": "2026-12-22",
+      "model": "claude-opus-5-5",
+      "effort": "medium",
+      "tasks": 3,
+      "trials": 3,
+      "verdict": "helps",
+      "uplift": 0.694,
+      "uplift_ci95": [
+        0.625,
+        0.75
+      ],
+      "pass_rate_with": 0.986,
+      "pass_rate_without": 0.292,
+      "trigger_rate": 1.0,
+      "tokens_with": 96791,
+      "tokens_without": 53889,
+      "errors": 0
+    },
+    "flutter/agent-plugins/skills/flutter-implement-json-serialization": {
+      "task_dir": "flutter-json-serialization",
+      "commit": "4525385",
+      "measured": "2026-12-22",
+      "model": "claude-opus-5-5",
+      "effort": "medium",
+      "tasks": 3,
+      "trials": 3,
+      "verdict": "no clear effect",
+      "uplift": 0.074,
+      "uplift_ci95": [
+        0.0,
+        0.222
+      ],
+      "pass_rate_with": 0.926,
+      "pass_rate_without": 0.852,
+      "trigger_rate": 0.3333333333333333,
+      "tokens_with": 55092,
+      "tokens_without": 46460,
+      "errors": 0
+    },
+    "neondatabase/agent-skills/skills/neon-postgres": {
+      "task_dir": "neon-postgres",
+      "commit": "49da82f",
+      "measured": "2026-12-22",
+      "model": "claude-opus-5-5",
+      "effort": "medium",
+      "tasks": 3,
+      "trials": 3,
+      "verdict": "no clear effect",
+      "uplift": 0.185,
+      "uplift_ci95": [
+        0.0,
+        0.389
+      ],
+      "pass_rate_with": 0.963,
+      "pass_rate_without": 0.778,
+      "trigger_rate": 1.0,
+      "tokens_with": 97211,
+      "tokens_without": 52928,
+      "errors": 0
+    },
+    "expo/skills/plugins/expo/skills/expo-router": {
+      "task_dir": "expo-router",
+      "commit": "759923e",
+      "measured": "2026-12-22",
+      "model": "claude-opus-5-5",
+      "effort": "medium",
+      "tasks": 3,
+      "trials": 3,
+      "verdict": "no clear effect",
+      "uplift": 0.222,
+      "uplift_ci95": [
+        0.0,
+        0.6
+      ],
+      "pass_rate_with": 0.978,
+      "pass_rate_without": 0.756,
+      "trigger_rate": 1.0,
+      "tokens_with": 99436,
+      "tokens_without": 58380,
+      "errors": 0
+    },
+    "huggingface/skills/skills/huggingface-gradio": {
+      "task_dir": "huggingface-gradio",
+      "commit": "a369959",
+      "measured": "2026-12-22",
+      "model": "claude-opus-5-5",
+      "effort": "medium",
+      "tasks": 3,
+      "trials": 3,
+      "verdict": "helps",
+      "uplift": 0.519,
+      "uplift_ci95": [
+        0.056,
+        0.833
+      ],
+      "pass_rate_with": 0.963,
+      "pass_rate_without": 0.444,
+      "trigger_rate": 1.0,
+      "tokens_with": 66600,
+      "tokens_without": 103831,
+      "errors": 0
+    },
+    "microsoft/skills/.github/skills/kql": {
+      "task_dir": "microsoft-kql",
+      "commit": "a50fc3f",
+      "measured": "2026-12-22",
+      "model": "claude-opus-5-5",
+      "effort": "medium",
+      "tasks": 3,
+      "trials": 3,
+      "verdict": "no clear effect",
+      "uplift": 0.0,
+      "uplift_ci95": [
+        0.0,
+        0.0
+      ],
+      "pass_rate_with": 0.963,
+      "pass_rate_without": 0.963,
+      "trigger_rate": 1.0,
+      "tokens_with": 49405,
+      "tokens_without": 32116,
+      "errors": 0
     }
   }
 }

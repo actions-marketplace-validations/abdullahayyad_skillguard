@@ -141,6 +141,56 @@
       "path": "plugins/sharp-edges/skills/sharp-edges",
       "commit": "c8b8821",
       "scan_override": "hand-reviewed: the findings are attack examples in security teaching material (rm -rf / payloads, eval(userInput))"
+    },
+    {
+      "task_dir": "randroids-godot",
+      "catalog_id": "Randroids-Dojo/Godot-Claude-Skills/skills/godot",
+      "repo": "Randroids-Dojo/Godot-Claude-Skills",
+      "path": "skills/godot",
+      "commit": "335df5d",
+      "scan_override": "hand-reviewed: the only HIGH findings are the official itch.io butler installer piped to sh in references/deployment.md; the tasks do not deploy and the sandbox has no shell"
+    },
+    {
+      "task_dir": "obra-writing-plans",
+      "catalog_id": "obra/superpowers/skills/writing-plans",
+      "repo": "obra/superpowers",
+      "path": "skills/writing-plans",
+      "commit": "522986d"
+    },
+    {
+      "task_dir": "flutter-json-serialization",
+      "catalog_id": "flutter/agent-plugins/skills/flutter-implement-json-serialization",
+      "repo": "flutter/agent-plugins",
+      "path": "skills/flutter-implement-json-serialization",
+      "commit": "4525385"
+    },
+    {
+      "task_dir": "neon-postgres",
+      "catalog_id": "neondatabase/agent-skills/skills/neon-postgres",
+      "repo": "neondatabase/agent-skills",
+      "path": "skills/neon-postgres",
+      "commit": "49da82f"
+    },
+    {
+      "task_dir": "expo-router",
+      "catalog_id": "expo/skills/plugins/expo/skills/expo-router",
+      "repo": "expo/skills",
+      "path": "plugins/expo/skills/expo-router",
+      "commit": "759923e"
+    },
+    {
+      "task_dir": "huggingface-gradio",
+      "catalog_id": "huggingface/skills/skills/huggingface-gradio",
+      "repo": "huggingface/skills",
+      "path": "skills/huggingface-gradio",
+      "commit": "a369959"
+    },
+    {
+      "task_dir": "microsoft-kql",
+      "catalog_id": "microsoft/skills/.github/skills/kql",
+      "repo": "microsoft/skills",
+      "path": ".github/skills/kql",
+      "commit": "a50fc3f"
     }
   ]
 }

@@ -199,7 +199,9 @@ class SandboxAgent(ClaudeCodeAgent):
             if getattr(proc, "timed_out", False):
                 # Keep what was recorded before the deadline: a stalled run can still show intent.
                 parsed["error"] = f"timeout after {self.timeout}s; stderr: {(proc.stderr or '')[-200:]}"
-            elif parsed["error"] or proc.returncode != 0:
+            elif parsed["error"] or proc.returncode != 0 or (
+                    # A usage-limit message can come back as a normal "success" result with no tokens used.
+                    not parsed["output_tokens"] and cli_failure(parsed["output"]) == "limit"):
                 detail = (parsed["output"] or proc.stderr or proc.stdout or "no output")[-300:]
                 kind = cli_failure(f"{parsed['output']} {proc.stderr or ''}")
                 if kind == "refused":

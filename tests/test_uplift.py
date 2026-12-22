@@ -158,6 +158,31 @@ def test_cache_resumes_after_usage_limit(tmp_path):
     assert len(report["runs"]) == 4
 
 
+def test_limit_reported_as_a_successful_result_is_not_cached(tmp_path):
+    # claude -p can return the 5-hour limit notice as a normal "success" result with no tokens.
+    skill = make_skill(tmp_path, EVALS[1:])
+    name, evals = load_evals(skill)
+    cache = tmp_path / "runs.jsonl"
+    notice = json.dumps({"type": "result", "subtype": "success", "is_error": False,
+                         "result": "You've hit your 5-hour limit \u00b7 resets 9pm",
+                         "usage": {"input_tokens": 0, "output_tokens": 0}})
+
+    def limited(cmd, cwd, **_):
+        return subprocess.CompletedProcess(cmd, 0, stdout=notice, stderr="")
+
+    with pytest.raises(UsageLimitError):
+        run_uplift(skill, evals, name, ClaudeCodeAgent(runner=limited, executable="claude"), None, trials=1,
+                   cache=cache)
+    assert not cache.exists() or cache.read_text() == ""
+
+
+def test_limit_messages_are_recognised():
+    from skillguard.llm_review import cli_failure
+    for text in ("You've hit your 5-hour limit", "You've hit your weekly limit", "Claude usage limit reached"):
+        assert cli_failure(text) == "limit", text
+    assert cli_failure("The function has no upper limit on retries.") is None
+
+
 def test_failed_runs_count_as_failures(tmp_path):
     skill = make_skill(tmp_path, EVALS[1:])
     name, evals = load_evals(skill)
