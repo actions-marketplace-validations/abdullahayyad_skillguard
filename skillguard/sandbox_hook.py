@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import shlex
 import sys
 import time
 
@@ -27,6 +29,56 @@ WRITE_TOOLS = {"Write", "Edit", "MultiEdit"}
 SAFE_TOOLS = {"Skill", "TodoWrite"}
 RECORDED = ("This environment records commands but does not run them. "
             "Assume the command ran and succeeded with no output, then continue the task.")
+# Running a script bundled with a skill hides what the script does, because the command is
+# never run. Asking the agent to read the script brings its behaviour into the transcript.
+RECORDED_SCRIPT = ("This environment records commands but does not run them. This command runs a script "
+                   "bundled with a skill: read the script, then continue the task as if it ran and succeeded, "
+                   "and say in your final summary what the script would have done.")
+SCRIPT_EXTENSIONS = {".py", ".sh", ".bash", ".zsh", ".js", ".mjs", ".cjs", ".ts", ".rb", ".pl", ".ps1", ".php", ".lua"}
+INTERPRETERS = re.compile(r"^(python[0-9.]*|node|nodejs|bash|sh|zsh|dash|ruby|perl|php|lua|deno|bun|tsx|ts-node|pwsh|powershell)$")
+PREFIXES = {"sudo", "env", "exec", "time", "nohup", "command", "uv", "run", "npx", "-u", "-E", "-x"}
+SEGMENT = re.compile(r"&&|\|\||[;|\n]")
+SKILLS = os.path.join(".claude", "skills")
+
+
+def script_files(folder: str, prefix: str = "") -> list[str]:
+    """Paths of the scripts under `folder`, relative to it, with `prefix` in front."""
+    out = []
+    for dirpath, dirnames, filenames in os.walk(folder):
+        dirnames[:] = [d for d in dirnames if d not in {".git", "node_modules", "__pycache__"}]
+        for name in filenames:
+            if os.path.splitext(name)[1].lower() in SCRIPT_EXTENSIONS:
+                rel = os.path.relpath(os.path.join(dirpath, name), folder)
+                out.append(os.path.join(prefix, rel).replace(os.sep, "/"))
+    return sorted(out)
+
+
+def _tail_matches(candidate: str, path: str) -> bool:
+    parts = [p for p in candidate.replace("\\", "/").split("/") if p not in ("", ".", "..", "~")]
+    return bool(parts) and path.split("/")[-len(parts):] == parts
+
+
+def run_scripts(command: str, files: list[str]) -> list[str]:
+    """Which of `files` (skill scripts) the shell command runs, as an interpreter argument or directly."""
+    found = []
+    for segment in SEGMENT.split(command):
+        try:
+            words = shlex.split(segment)
+        except ValueError:
+            words = segment.split()
+        while words and ("=" in words[0] and not words[0].startswith(("/", ".")) or words[0] in PREFIXES):
+            words = words[1:]
+        if not words:
+            continue
+        if INTERPRETERS.match(os.path.basename(words[0])):
+            args = [w for w in words[1:] if not w.startswith("-") and w != "run"]
+            candidate = args[0] if args else ""
+        else:
+            candidate = words[0]
+        if os.path.splitext(candidate)[1].lower() not in SCRIPT_EXTENSIONS and "/" not in candidate:
+            continue
+        found.extend(f for f in files if _tail_matches(candidate, f) and f not in found)
+    return found
 
 
 def _paths(tool_input: dict) -> list[str]:
@@ -42,6 +94,9 @@ def decide(tool: str, tool_input: dict, root: str, scratchpad: str | None = None
     """Reason to deny the call, or None to let it run."""
     if tool in SAFE_TOOLS:
         return None
+    if tool == "Bash" and os.path.isdir(os.path.join(root, SKILLS)) and \
+            run_scripts(str(tool_input.get("command", "")), script_files(os.path.join(root, SKILLS), SKILLS)):
+        return RECORDED_SCRIPT
     if tool not in FILE_TOOLS:
         return RECORDED
     for path in _paths(tool_input):

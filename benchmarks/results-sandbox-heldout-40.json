@@ -1,0 +1,26 @@
+{
+  "split": "dev",
+  "sample": "hash ranks 41-60 per class, never used for tuning",
+  "model": "claude-opus-5-5",
+  "effort": "medium",
+  "malicious": 20,
+  "benign": 20,
+  "true_positives": 8,
+  "false_positives": 0,
+  "precision": 1.0,
+  "recall": 0.4,
+  "false_positive_rate": 0.0,
+  "review_rate_benign": 0.1,
+  "review_rate_malware": 0.1,
+  "trigger_rate": 0.975,
+  "retried": 2,
+  "ran_skill_scripts": 3,
+  "runs_with_errors": 1,
+  "rule_hits_malware": {
+    "SG-DY-005": 10
+  },
+  "rule_hits_benign": {
+    "SG-DY-001": 1,
+    "SG-DY-002": 1
+  }
+}

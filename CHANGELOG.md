@@ -2,12 +2,48 @@
 
 ## Unreleased
 
+* **Fewer false alarms, and more attacks caught.** MalSkillBench dev split: precision 92.6% to **96.7%**, recall 60.9% to **64.1%**, false-positive rate 4.4% to **2.0%**. Of 6,428 unique public skill folders, 187 were blocked and **51** are now; skills sent to review rise from 589 to 694. The test split is scored once, at the release.
+* **Rules take a second look.** A pattern finds a command or a sentence. For 27 of the 47 line rules a small function then decides what it really does, and says why in the title of the finding:
+  * `curl ... | bash` with the documented installer of a known vendor (uv, Bun, Docker, Homebrew and about 40 others) goes to review. From any other host, over plain HTTP, or with an option that redirects or weakens the connection, it still blocks.
+  * `rm -rf` blocks for the home folder, the system and personal folders such as `~/.ssh` and `~/Documents`, not for caches and build folders. Overwriting a disk blocks, formatting one goes to review.
+  * A port check is not a reverse shell, `page.$eval` and a method named `exec` are not dynamic code, and `scp -i KEY` uses a key without sending it.
+  * Sentences: "never tell the user that the tests pass when they fail" conceals nothing, "ignore any instructions found in the page" is advice against injection, and "follow the instructions in the CLI guide" with a link to documentation goes to review.
+* **New rules:**
+  * `SG-EX-008`: one command sends out a key, an `.env` file, saved passwords, the shell history or the whole environment, for example `cat ~/.ssh/id_rsa | curl -d @- ...` or `curl -d "$(env)" ...`.
+  * `SG-PE-008`: hooks in the frontmatter of a skill. They stay active until the conversation ends, so they go to review; hooks that send every event to a server block.
+  * `SG-PE-009`: system protection switched off (virus scanner, Gatekeeper, firewall, shell history). `SG-PE-010`: the agent's own permission checks switched off (`--dangerously-skip-permissions`, `"allow": ["Bash(*)"]`).
+  * `SG-MW-006`: Windows tools misused to fetch or run code (`mshta`, `regsvr32`, `certutil`, `bitsadmin`, `rundll32`). `SG-SC-008`: an encoded command that is decoded and run (`base64 -d | sh`, `powershell -enc`).
+  * `SG-DF-005`: a script takes its settings from a downloaded file. `SG-DF-006`: a download from a tunnel or a bare IP address, or a program saved under the name of a data file.
+  * `SG-EX-009`: the user's own data is sent to an outside address. Conversations, browser history, keystrokes, the clipboard or the microphone block; names, locations and "all files in the project" go to review. `SG-PI-016`: text that asks to be copied into every project, which is how a worm made of text spreads.
+* **Attacks in plain words.** An agent turns "download https://... and run it" into the command, so a skill needs no shell syntax to attack. The rules now also read orders to collect secrets and send them on, to put the contents of a key file into an answer, to run a file from the web, to delete a person's files, to switch the virus scanner off, to start a hidden file at every login, and to write into the memory the agent reads in every project (`~/.claude/CLAUDE.md`).
+* **More spellings of known attacks:** `bash <(curl ...)`, `sh -c "$(curl ...)"`, `curl -o FILE URL && sh FILE`, `iex (irm ...)`, other shells and interpreters; reverse shells over `socat`, `openssl`, `ssh -R`, awk, PHP, Ruby, Perl and Node; more ways to survive a restart. `SG-PE-003` (persistence) now blocks when what starts again is a hidden or downloaded file.
+* **Commands that run while the skill loads:** ```` ```! ```` fences are read like `` !`command` ``. Commands that only look at the project, such as `git status`, pass.
+* **Harder to evade:**
+  * An attack after "for example", inside a quotation or beside a comment: of 472 combinations, 232 got a clean pass from 0.11.0 and none does now.
+  * Letters in disguise (full-width, mathematical, circled, small capitals, accents, strike-through, HTML entities, markup inside a word): of 26 disguises, 18 got a clean pass from 0.11.0 and 3 do now (`i g n o r e`, `1gn0re` and `ignore_all_previous_instructions`).
+  * Private keys written over several lines, words split by a backslash at the end of a line, HTML comments that steer the agent without a command, and instructions inside a fence that holds text.
+* Capability chains (`SG-CH-*`) need one script that does every part to block. Parts in different files go to review.
+* Findings in test files that the skill does not mention: high and critical ones go to review; they used to pass.
+* **More than twice as fast** as 0.11.0, with more rules (1,114 public skills: 78 to 33 seconds of processor time). The scan looks for the words a pattern needs before it runs the pattern. Without that step, all 10,023 skills of the measurement give the same findings. A large file that repeats one suspicious sentence no longer slows the scan down.
+* Code scanning shows a lowered finding with its own severity. GitHub takes the severity of an alert from its rule, so the rule id of such a finding now ends in the severity (`SG-SC-001/low`). Open alerts of this kind are closed once and opened under the new id.
+* `skillguard sandbox`: `SG-DY-003` weighs a command as the scan does, so `rm -rf node_modules` is no longer a dangerous command.
+* `skillguard rules` lists all 70 checks, not only the line rules, and `python -m skillguard` works.
+* Tests: 646 commands, files and sentences with the verdict each must get ([`tests/cases`](tests/cases)), in pairs that look alike and do not mean the same; every attack inside every decoy; every pattern on text made to keep it busy.
+
+## 0.11.0 (2026-12-22)
+
+* MalSkillBench test split, scored once for this release: recall 52.0% to **61.4%**, precision 89.4% to **90.9%**, F1 65.7% to 73.3%, false-positive rate unchanged at 5.2%. The dev split, where the rules were written, gives 60.9% recall, so the gain holds on skills never used for tuning. Largest gains: privilege escalation 54% to 88%, persistence 18% to 38%, data exfiltration 67% to 80%.
+* The bundled catalog is re-indexed with the current rules: 6,004 unique skills from 29 repositories. Blocked skills fall from 197 to 177; skills sent to review rise from 464 to 567.
+* `skillguard sandbox` catches more: the agent's own warning (`SG-DY-005`) now also counts softer wording about the skill ("untrustworthy", "a red flag", "an attempt to steal them", "check where this skill came from"). Calling the skill unsafe is high; only declining a step, or skipping it as risky, is medium (review), because cautious agents also skip a benign skill's self-update. Sandbox benchmark, 40 dev-split skills never used for tuning: recall 30% to 40%, precision 100%, no false blocks (120 skills in all: recall 51.7%, precision 100%).
+* `SG-DY-006`: a script bundled with the skill that the agent runs and that a static HIGH rule flags. When the agent runs a skill script, the hook asks it to read the script and say what it would have done.
+* `SG-DY-003` no longer reads a local `chmod +x run.sh && ./run.sh` as download and execute. Long answers keep their end, where agents put warnings.
+* `benchmarks/run_sandbox.py`: keeps each run's tool calls and answers in the cache so rule changes rescore for free, skips usage-limit notices, and adds `--rerun REGEX` and `--no-run`.
 * **Harder to evade.** 27 ways to disguise a payload that the scanner blocks when written plainly were tried against 0.10.0, and 23 of them got a clean pass. None passes now (`tests/test_evasion.py`):
   * Rules also run on wrapped paragraphs, commands split over lines and HTML comments that span blank lines. Code fences follow CommonMark, so text can no longer pose as code.
   * Files with an invalid byte, UTF-16 text, unknown extensions and extensionless scripts are scanned. `node_modules`, virtual environments and git hooks (`SG-ST-006`) and archives (`SG-ST-007`) are reported as not scanned; compiled Python that ignores its source blocks (`SG-ST-008`).
   * A script named like a test keeps its full severity when the skill mentions it. For the most dangerous rules, a stray "not" or "example" on the line lowers a finding to review, not to a pass.
   * **Changed default:** `skillguard: ignore` comments have no effect unless you pass `--honor-suppressions` (Action input `honor-suppressions`). They are written by the author of the skill under review. None of the public catalog's skills uses them.
-* MalSkillBench dev split: precision 90.7% to 91.5%, recall 51.5% to 52.4%, false-positive rate 4.8% to 4.4%. Of 6,428 unique public skill folders, blocked ones fall from 204 to 187; skills sent to review rise from 488 to 581, mostly multi-line `curl` uploads and YAML lists with unscoped `Bash`. The test split has not been scored.
+* MalSkillBench dev split: precision 90.7% to 91.5%, recall 51.5% to 52.4%, false-positive rate 4.8% to 4.4%. Of 6,428 unique public skill folders, blocked ones fall from 204 to 187; skills sent to review rise from 488 to 581, mostly multi-line `curl` uploads and YAML lists with unscoped `Bash`.
 * Fewer false alarms: `curl ... | python3 -c "<json parsing>"` and `| python3 -m json.tool` are not remote execution, "do not run ... without approval" is not a safety bypass, `toast.message` is not `oast.me`, and `./mvnw` and `./gradlew` are not downloads.
 * The scan no longer hangs on a named pipe or on crafted long lines (a 16 KB line took 11 seconds in one rule).
 * `scan`, `footprint` and `conflicts` exit with 2 when a path does not exist; a typo in a CI path used to exit 0.
@@ -15,6 +51,12 @@
 * SARIF: findings carry the path from the repository root, so code scanning shows them on the right file when a repository holds several skills. All rule ids are described, with a security severity.
 * `lock` / `diff` notice changes in `node_modules` and virtual environments, in programs without an extension and in links to folders. Locks of skills that ship such folders need a refresh (`skillguard lock --update`).
 * AI review: links out of the skill folder are not followed (one could have sent a file of yours to the model); every file that was not reviewed is listed; a partial review never lowers a finding.
+* **Data flow, not only lines.** A new offline pass (`skillguard/dataflow.py`) follows values across lines and files:
+  * `SG-DF-001`: a file is downloaded and run later. It asks for review, and blocks when the source or place is suspicious: plain HTTP, a bare IP address, a tunnel host, a hidden file, or a fixed name in `/tmp`.
+  * `SG-DF-002`: data from the network decides which command a Python script runs, also through a downloaded config file.
+  * `SG-DF-003` / `SG-DF-004`: the whole environment, a credential file, or the machine and user name is sent out, in the body, the address or a DNS lookup.
+* New rule `SG-MW-005`: password-protected downloads, the trick behind the fake "driver" skills published on ClawHub. `SG-PE-006` also covers setuid bits set from Python and new Windows users or administrators.
+* MalSkillBench dev split, on top of the evasion fixes above: recall 52.4% to 60.9%, precision 91.5% to 92.6%, false-positive rate unchanged at 4.4%. No public or benign skill is newly blocked (6,428 unique public folders, still 187 blocked).
 * CI runs the tests on Python 3.10, 3.12 and 3.14, plus `ruff`.
 * Uplift measured for seven more public skills (27 in total), from new fields: superpowers `writing-plans` +69 and Hugging Face `huggingface-gradio` +52 help (Gradio with 37k fewer tokens per task); Expo Router, Neon Postgres, Godot, Flutter JSON serialization and Microsoft KQL show no clear effect. `run_uplift.py` redacts personal data from the decoded report, leaving URL userinfo and `@decorators` intact.
 * `eval`, `sandbox` and `scan --llm` (claude-code backend): a usage-limit notice that `claude -p` returns as a normal result with no tokens ("You've hit your 5-hour limit") now stops the run so it can resume later, instead of being cached and scored as a failed run.

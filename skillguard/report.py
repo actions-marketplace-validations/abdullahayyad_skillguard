@@ -8,8 +8,8 @@ from pathlib import Path
 from urllib.parse import quote
 
 from . import __version__
-from .models import ScanReport, Severity
-from .rules import RULES
+from .models import Finding, ScanReport, Severity
+from .rules import BY_ID
 
 _COLORS = {
     Severity.CRITICAL: "\033[1;31m",
@@ -117,35 +117,40 @@ def _sarif_uri(report: ScanReport, file: str, base: Path) -> str:
 _SECURITY_SEVERITY = {Severity.CRITICAL: "9.5", Severity.HIGH: "8.0", Severity.MEDIUM: "5.0", Severity.LOW: "2.0", Severity.INFO: "0.0"}
 
 
+def _sarif_rule(rule_id: str, title: str, category: str, severity: Severity, remediation: str) -> dict:
+    return {
+        "id": rule_id,
+        "name": title,
+        "shortDescription": {"text": title},
+        "help": {"text": remediation},
+        "properties": {"category": category, "severity": severity.name.lower(),
+                       "security-severity": _SECURITY_SEVERITY[severity], "tags": ["security", category]},
+    }
+
+
+def _sarif_id(finding: Finding) -> str:
+    """The rule id, followed by the severity when it is not the usual one of the rule.
+
+    Code scanning shows the security severity of an alert's rule and has none for a single
+    alert. A finding that was lowered to "review" would look as bad as the ones that block.
+    """
+    check = BY_ID.get(finding.rule_id)
+    return finding.rule_id if check and check.severity == finding.severity else f"{finding.rule_id}/{finding.severity.name.lower()}"
+
+
 def to_sarif(reports: list[ScanReport], base: Path | None = None) -> str:
     base = (base or Path.cwd()).resolve()
-    rules_meta = [
-        {
-            "id": r.id,
-            "name": r.title,
-            "shortDescription": {"text": r.title},
-            "help": {"text": r.remediation},
-            "properties": {"category": r.category, "severity": r.severity.name.lower(),
-                           "security-severity": _SECURITY_SEVERITY[r.severity], "tags": ["security", r.category]},
-        }
-        for r in RULES
-    ]
-    # Structure, capability-chain, dependency and AI findings are not line rules; describe the ones that occur.
-    known = {r.id for r in RULES}
-    for f in (f for report in reports for f in report.findings):
-        if f.rule_id not in known:
-            known.add(f.rule_id)
-            rules_meta.append({"id": f.rule_id, "name": f.title, "shortDescription": {"text": f.title},
-                               "help": {"text": f.remediation},
-                               "properties": {"category": f.category, "severity": f.severity.name.lower(),
-                                              "security-severity": _SECURITY_SEVERITY[f.severity],
-                                              "tags": ["security", f.category]}})
+    rules = {check.id: _sarif_rule(check.id, check.title, check.category, check.severity, check.remediation) for check in BY_ID.values()}
     results = []
     for report in reports:
         for f in report.findings:
+            rule_id = _sarif_id(f)
+            if rule_id not in rules:
+                title = BY_ID[f.rule_id].title if f.rule_id in BY_ID else f.title
+                rules[rule_id] = _sarif_rule(rule_id, title, f.category, f.severity, f.remediation)
             results.append(
                 {
-                    "ruleId": f.rule_id,
+                    "ruleId": rule_id,
                     "level": _SARIF_LEVEL[f.severity],
                     "message": {"text": f"{f.title}: {f.evidence}"},
                     "locations": [
@@ -163,7 +168,7 @@ def to_sarif(reports: list[ScanReport], base: Path | None = None) -> str:
         "version": "2.1.0",
         "runs": [
             {
-                "tool": {"driver": {"name": "SkillGuard", "version": __version__, "rules": rules_meta}},
+                "tool": {"driver": {"name": "SkillGuard", "version": __version__, "rules": list(rules.values())}},
                 "results": results,
             }
         ],

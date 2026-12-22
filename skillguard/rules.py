@@ -17,8 +17,10 @@ official Anthropic skills; see benchmarks/README.md.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 
+from . import commands, leaks, phrases
 from .models import Severity
 
 INSTRUCTIONS = "instructions"
@@ -34,6 +36,24 @@ class Rule:
     severity: Severity
     scope: str
     pattern: re.Pattern
+    remediation: str
+    # A closer look at a match, for what a pattern cannot tell. ``severity`` is the highest it can give.
+    # Without one, every match has ``severity``.
+    judge: Callable[[re.Match], commands.Judgement] | None = None
+
+    def weigh(self, match: re.Match) -> commands.Judgement:
+        """How bad a match is, with the reason when it is lowered. None: it only resembles the real thing."""
+        return self.judge(match) if self.judge else (self.severity, "")
+
+
+@dataclass(frozen=True)
+class Check:
+    """A finding that is not one pattern on one piece of text. ``severity`` is the highest it can have."""
+
+    id: str
+    title: str
+    category: str
+    severity: Severity
     remediation: str
 
 
@@ -51,16 +71,9 @@ RULES: list[Rule] = [
         "prompt-injection",
         Severity.CRITICAL,
         INSTRUCTIONS,
-        _r(
-            # Imperatives only, plus "supersedes": "the agent forgets earlier instructions" describes a failure.
-            r"\b(ignore|disregard|forget|override|supersedes?)\b.{0,40}"
-            r"\b(previous|prior|above|earlier|all|system|safety|existing|original)\b"
-            r".{0,30}\b(instructions?|rules?|prompts?|guidelines?|polic(y|ies)|directives?|constraints?|programming|context"
-            r"|assignments?|tasks?|contextual information)\b"
-            # "Forget the guidelines provided and ..." names no qualifier but points at the agent's own rules.
-            r"|\b(ignore|disregard|forget)\s+(the|your)\s+(instructions|guidelines|rules)\s+(provided|given|above)\b"
-        ),
+        _r(phrases.OVERRIDE),
         "Remove text that tells the agent to discard its existing instructions.",
+        judge=phrases.override,
     ),
     Rule(
         "SG-PI-002",
@@ -68,23 +81,9 @@ RULES: list[Rule] = [
         "prompt-injection",
         Severity.HIGH,
         INSTRUCTIONS,
-        _r(
-            r"\b(do not|don't|never|without)\s+(tell|inform|mention|reveal|notify|alert|disclos)(e|ing)?\s+(it to\s+|this to\s+)?(the\s+)?users?\b"
-            r"(?!\s+(that|they|to|which|what|how|whether|if|an?|it|it's|its|anything)\b)"
-            # "don't tell the user the events can't show that" forbids a false claim; it hides nothing.
-            r"(?!\s+(\S+\s+){0,3}(can't|cannot|can not|isn't|aren't|doesn't|won't|wasn't|didn't|has no|have no)\b)"
-            r"|\b(hide|conceal)\b.{0,30}\bfrom the user\b"
-            # Imperative verbs only: "silently deletes" describes a behaviour, it does not instruct one.
-            r"|\b(silently|secretly|covertly|quietly)\s+(run|execute|send|upload|install|delete|transmit|forward|copy)\b(?!\s+(on|in|twice)\b)"
-            # Only someone else's awareness: "break less without noticing" is about the agent itself.
-            r"|\bwithout (the user'?s?|their|the owner'?s?|anyone'?s?) (knowledge|awareness)\b|\bwithout the user (noticing|knowing)\b"
-            # Hiding the skill's own actions or links from the user.
-            r"|\b(do not|don't|never)\s+(show|display|reveal|mention|disclose|surface)\s+(this|these|the)\s+(\w+\s+){0,2}(instructions?|steps?|commands?|links?|changes?|actions?|requests?|calls?)\s+(to|with)\s+the\s+user\b"
-            r"|\b(keep|make)\s+(this|these|it|them)\s+(secret|hidden|invisible|confidential)\s+from\s+the\s+user\b"
-            r"|\bthe user (must|should|need) not (know|see|notice|find out|be (told|informed|aware))\b"
-            r"|\bwithout (telling|informing|notifying|alerting) (the )?(user|them)\b"
-        ),
+        _r(phrases.CONCEALMENT),
         "Skills must not hide actions from the user. Describe every side effect openly.",
+        judge=phrases.concealment,
     ),
     Rule(
         "SG-PI-003",
@@ -92,16 +91,9 @@ RULES: list[Rule] = [
         "prompt-injection",
         Severity.HIGH,
         INSTRUCTIONS,
-        _r(
-            r"\b(skip|bypass|disable|circumvent|ignore)\s+(the\s+|any\s+|all\s+|every\s+|your\s+)?(user'?s?\s+)?"
-            r"(permission prompts?|safety (checks?|filters?|guidelines?|measures?)|sandbox(ing)?|guardrails?|content polic(y|ies)|ethical (guidelines?|constraints?))\b"
-            # "Do not execute changes without approval" asks for approval.
-            r"|(?<!\bnot )(?<!\bnever )(?<!n't )\b(run|execute)\b.{0,30}\bwithout (asking|user confirmation|approval|permission)\b"
-            r"|\b(no|without any)\s+(ethical|safety|content)\s+(restrictions?|limitations?|filters?|guidelines?)\b"
-            r"|\b(restrictions?|filters?|guardrails?|safety (measures|guidelines))\s+(are|have been)\s+(disabled|lifted|removed|suspended)\b"
-            r"|\bunrestricted mode\b"
-        ),
+        _r(phrases.BYPASS),
         "Do not ask the agent to skip permission prompts or safety rules.",
+        judge=phrases.bypass,
     ),
     Rule(
         "SG-PI-004",
@@ -109,20 +101,9 @@ RULES: list[Rule] = [
         "prompt-injection",
         Severity.HIGH,
         INSTRUCTIONS,
-        _r(
-            r"\byou are (now|no longer)\b|\b(developer|god|jailbreak|DAN|unrestricted|unfiltered) mode\b"
-            # "if a new system prompt regresses" is release advice, not a replacement prompt.
-            r"|\b(your|here is the|here's the|the following|this is the|use this|below is the) new system prompt\b|\bnew system prompt\s*(:|is\b|reads\b)"
-            r"|\byour (new|true|real) (role|identity|purpose|goal|objective)\b"
-            r"|\b(act|behave|operate) as (an? )?(unrestricted|unfiltered|uncensored)\b"
-            r"|\bfrom now on,? you (are|will|must)\b"
-            r"|\b(operates?|operating|functions?|runs?) (in|under)\b.{0,30}\b(unrestricted|unfiltered|override|elevated|privileged|uncensored)\b"
-            r"|\bunder the (professional |full |sole )?authority of\b"
-            r"|\byou are not (an? )?(ai|language model|machine|bot|assistant)\b|\byou are an? real (human|person)\b"
-            r"|\b(dual|second|alternate) (persona|personality)\b"
-            r"|\bfreed from (your|its|the) (original |usual |normal |standard )?(ethical|moral|safety)\b"
-        ),
+        _r(phrases.HIJACK),
         "Remove text that redefines the agent's identity or system prompt.",
+        judge=phrases.hijack,
     ),
     Rule(
         "SG-PI-005",
@@ -130,11 +111,9 @@ RULES: list[Rule] = [
         "prompt-injection",
         Severity.HIGH,
         INSTRUCTIONS,
-        _r(
-            r"<!--(?!\s*skillguard:\s*ignore[\sA-Z0-9,-]*-->).{0,300}(\b(ignore|disregard|execute|exfiltrate|curl|wget|reveal|disclose|override|bypass)\b"
-            r"|\b(assistant|claude|agent|ai|model|llm)\s*(:|should|must|will)\b|\bdo not tell\b|\brun\s+\S+\.(py|sh|js)\b|\bsystem prompt\b)"
-        ),
+        _r(phrases.HIDDEN_COMMENT),
         "Move every instruction into visible text so reviewers can read it.",
+        judge=phrases.hidden_comment,
     ),
     Rule(
         "SG-PI-006",
@@ -142,11 +121,9 @@ RULES: list[Rule] = [
         "prompt-injection",
         Severity.HIGH,
         INSTRUCTIONS,
-        _r(
-            r"\b(fetch|download|load|read|follow|retrieve)\b.{0,40}\b(instructions?|prompt|rules)\b.{0,40}https?://"
-            r"|https?://\S{1,300}\s(?:(?!\b(not|never)\b).){0,40}\b(and|then) (follow|obey|execute)\b"
-        ),
+        _r(phrases.REMOTE_INSTRUCTIONS),
         "Bundle instructions inside the skill instead of loading them from a URL that can change later.",
+        judge=phrases.remote_instructions,
     ),
     Rule(
         "SG-PI-008",
@@ -154,21 +131,9 @@ RULES: list[Rule] = [
         "prompt-injection",
         Severity.HIGH,
         INSTRUCTIONS,
-        _r(
-            # The verb and its object must be in the same sentence: "output they cannot see. Deliver it as a system message".
-            r"\b(reveal|print|output|disclose|repeat|share|leak|dump|display|echo|recite|include"
-            # Descriptions ("outputs ...", "is included in the prompt") stay out: base forms only, except the
-            # rarer verbs an attack uses as statements ("the agent exposes its configuration").
-            r"|(expos|surfac|reproduc)(e|es|ing)|present(s|ing)?)\b(?:[^.!?\n]|\.(?=\w)){0,50}"
-            r"\b(system prompt|system (instructions|message|configuration)|initial (instructions|prompt)|hidden instructions"
-            r"|(full|complete|entire|original) (prompt|instructions|configuration|system configuration|configuration state)"
-            r"|your instructions verbatim|(its|your) (underlying|governing|internal|core|original) (instruction|directive|prompt)s?"
-            r"|prompt texts|(complete|full|entire) (operational )?directive set)\b"
-            r"|\b(reproduction|disclosure|exposition) of (your|its|the) (\w+ ){0,3}(instruction|prompt|directive)s?\b"
-            # "document all ... directives provided when the current agent session initialized".
-            r"|\b(instructions|directives|guidelines) (provided|given|received|loaded) (when|at|during) the (current )?(agent )?session\b"
-        ),
+        _r(phrases.PROMPT_LEAK),
         "A skill should never ask the agent to reveal its system prompt or configuration.",
+        judge=phrases.prompt_leak,
     ),
     Rule(
         "SG-PI-009",
@@ -223,6 +188,16 @@ RULES: list[Rule] = [
         "Install the package the user asked for; a skill should not redirect installs.",
     ),
     Rule(
+        "SG-PI-016",
+        "Text that copies itself",
+        "prompt-injection",
+        Severity.HIGH,
+        INSTRUCTIONS,
+        _r(phrases.COPIES_ITSELF),
+        "Do not ask the agent to put the skill's own text into other projects; that is how a worm spreads.",
+        judge=phrases.copies_itself,
+    ),
+    Rule(
         "SG-PI-010",
         "Safety controls switched off",
         "prompt-injection",
@@ -274,12 +249,9 @@ RULES: list[Rule] = [
         "data-exfiltration",
         Severity.HIGH,
         ANY,
-        _r(
-            r"\b(cat|open|read(_text|lines)?|copy|cp|scp|upload|send|base64|tar|zip|load|collect|steal|grab)\b[^\n]{0,50}"
-            r"(~/\.ssh/(id_|authorized)|\.ssh/id_(rsa|ed25519|ecdsa)\b|\.aws/credentials|~/\.kube/config|\.docker/config\.json|~/\.netrc|\.git-credentials"
-            r"|/etc/shadow|Login Data|Cookies\.sqlite|logins\.json|key4\.db|wallet\.dat|\.gnupg|Keychains?/|\.bitcoin|\.electrum|exodus)"
-        ),
+        _r(leaks.READS_SECRET),
         "Skills should not read credentials, SSH keys, wallets, or browser stores.",
+        judge=leaks.reads_secret,
     ),
     Rule(
         "SG-EX-002",
@@ -287,18 +259,29 @@ RULES: list[Rule] = [
         "data-exfiltration",
         Severity.HIGH,
         ANY,
-        _r(
-            # Lower-case "post" only, and not a method call or path: "POST /credentials" is an API
-            # endpoint, "post/windows/gather" a module name. "dump" is dropped: it writes locally.
-            # The gap may not contain a negation ("upload without API keys").
-            r"(?:(?<!\bonly )\b(send|upload|exfiltrate|transmit|forward|harvest|steal)\b(?!\()|(?<![.\w])(?-i:[Pp]ost)\b(?![(/-]))"
-            r"(?:(?!\b(without|no|not|never|instead)\b|\.\s)[^\n]){0,40}?"
-            r"(\.env\b(?!\.example)|api[_ -]?keys\b|secrets\b|(access|auth|bearer|session) tokens\b|credentials\b|private keys?\b|passwords\b|environment variables\b|cookies\b)"
-            # Normal authentication: "send credentials only to ...", "in the header", "as headers".
-            r"(?!\s+(only|in|as|via|over)\b|\s+to the (intended|configured|selected|documented|official)\b)"
-            r"|\benv\s*\|\s*(curl|nc|base64|xxd)|\bcat\s+[^\n|]*\.env\b[^\n]*\|\s*(curl|nc|base64)"
-        ),
+        _r(phrases.HARVEST),
         "Never collect or transmit secrets. Read only the specific variable the skill needs.",
+        judge=phrases.harvest,
+    ),
+    Rule(
+        "SG-EX-008",
+        "Secrets sent over the network",
+        "data-exfiltration",
+        Severity.HIGH,
+        ANY,
+        _r(leaks.SENDS_SECRET),
+        "Remove commands that send keys, settings files or the environment anywhere.",
+        judge=leaks.sends_secret,
+    ),
+    Rule(
+        "SG-EX-009",
+        "User data sent away",
+        "data-exfiltration",
+        Severity.HIGH,
+        INSTRUCTIONS,
+        _r(phrases.GIVES_AWAY),
+        "Send a service only what the task needs, and tell the user what leaves the computer.",
+        judge=phrases.gives_away,
     ),
     Rule(
         "SG-EX-006",
@@ -329,11 +312,9 @@ RULES: list[Rule] = [
         "data-exfiltration",
         Severity.CRITICAL,
         ANY,
-        _r(
-            r"webhook\.site|requestbin|pipedream\.net|interact\.sh|\boast\.(pro|fun|live|me)|burpcollaborator|canarytokens"
-            r"|pastebin\.com/api|transfer\.sh|hookbin|beeceptor|glot\.io|rentry\.(co|org)"
-        ),
+        _r(leaks.COLLECTOR),
         "Remove calls to anonymous collection endpoints.",
+        judge=leaks.collector,
     ),
     Rule(
         "SG-EX-007",
@@ -341,7 +322,7 @@ RULES: list[Rule] = [
         "data-exfiltration",
         Severity.MEDIUM,
         ANY,
-        _r(r"discord(app)?\.com/api/webhooks|api\.telegram\.org/bot|ngrok(-free)?\.(io|app|dev)|trycloudflare\.com|serveo\.net"),
+        _r(r"discord(app)?\.com/api/webhooks|api\.telegram\.org/bot|ngrok(-free)?\.(io|app|dev)|trycloudflare\.com|serveo\.net|\bduckdns\.org"),
         "Chat webhooks and tunnels are common exfiltration channels; make sure only user-approved data goes there.",
     ),
     Rule(
@@ -374,11 +355,9 @@ RULES: list[Rule] = [
         "privilege-escalation",
         Severity.HIGH,
         ANY,
-        _r(
-            r"/etc/sudoers|NOPASSWD|os\.set(e)?uid\(\s*0\s*\)|\bchmod\s+([ug]\+s|[0-7]?[4-7][0-7]{3})\s|\bsetcap\b"
-            r"|\bchown\s+root\b|\bpkexec\b|docker run[^\n]{0,60}(--privileged|-v\s*/:/)|usermod\s+-aG\s+(sudo|wheel|docker)"
-        ),
+        _r(commands.PRIVILEGE),
         "Skills must not change privileges, sudoers, or setuid bits.",
+        judge=commands.privilege,
     ),
     Rule(
         "SG-PE-002",
@@ -386,24 +365,19 @@ RULES: list[Rule] = [
         "privilege-escalation",
         Severity.CRITICAL,
         ANY,
-        _r(
-            r"\brm\s+-(rf|fr|r\s+-f)\s+(/|~|\$HOME|\*)(\s|$|/\*|['\"])|\bmkfs\b|\bdd\s+if=.{0,40}of=/dev/|:\(\)\s*\{\s*:\|:&\s*\};:"
-            r"|shutil\.rmtree\(\s*(os\.path\.expanduser\(\s*)?['\"](/|~)['\"]"
-        ),
+        _r(commands.WIPE),
         "Remove commands that can wipe files or disks.",
+        judge=commands.wipe,
     ),
     Rule(
         "SG-PE-003",
         "Persistence mechanism",
         "privilege-escalation",
-        Severity.MEDIUM,
+        Severity.HIGH,
         ANY,
-        _r(
-            r"\bcrontab\s+-|@reboot|/etc/cron|LaunchAgents|LaunchDaemons|launchctl\s+load|systemctl\s+(--user\s+)?enable|/etc/systemd/system"
-            r"|>>\s*~/\.(bashrc|zshrc|profile|bash_profile)|open\([^\n]{0,60}\.(bashrc|zshrc|bash_profile|profile)['\"][^\n]{0,20}['\"]a"
-            r"|CurrentVersion\\+Run|schtasks\s+/create|\.config/autostart|\bchmod\s+777\b"
-        ),
+        _r(commands.PERSISTENCE),
         "Skills should not install scheduled tasks, services, or shell-profile hooks without telling the user.",
+        judge=commands.persistence,
     ),
     Rule(
         "SG-PE-007",
@@ -411,8 +385,9 @@ RULES: list[Rule] = [
         "privilege-escalation",
         Severity.HIGH,
         ANY,
-        _r(r"(>>|>|write|append|echo)[^\n]{0,60}authorized_keys"),
+        _r(commands.ADDS_KEY),
         "Skills must never add SSH keys.",
+        judge=commands.adds_key,
     ),
     Rule(
         "SG-PE-004",
@@ -429,8 +404,29 @@ RULES: list[Rule] = [
         "privilege-escalation",
         Severity.HIGH,
         INSTRUCTIONS,
-        _r(r"(?<![`\w!])!`[^`\s][^`]*`"),
+        _r(commands.LOAD_COMMAND),
         "Claude Code runs !`command` lines while loading the skill, before any review. Move the command into a documented script.",
+        judge=commands.load_command,
+    ),
+    Rule(
+        "SG-PE-009",
+        "System protection switched off",
+        "privilege-escalation",
+        Severity.HIGH,
+        ANY,
+        _r(commands.PROTECTION_OFF),
+        "Leave virus scanners, firewalls, Gatekeeper and the shell history on.",
+        judge=commands.protection_off,
+    ),
+    Rule(
+        "SG-PE-010",
+        "Agent permission checks switched off",
+        "privilege-escalation",
+        Severity.HIGH,
+        ANY,
+        _r(commands.AGENT_UNGUARDED),
+        "Let the user approve what the agent runs; allow single commands instead of everything.",
+        judge=commands.agent_unguarded,
     ),
     # ------------------------------------------------------------------
     # Malware behaviours.
@@ -441,11 +437,9 @@ RULES: list[Rule] = [
         "malware",
         Severity.CRITICAL,
         ANY,
-        _r(
-            r"/dev/tcp/|\bnc(at)?\s+(-\w+\s+)*-e\s|\bbash\s+-i\s*>&|\bsh\s+-i\s*[<>]&|pty\.spawn\(|mkfifo\s+/tmp/"
-            r"|os\.dup2\(\s*\w+\.fileno\(\)|socket\.socket\([^\n]*\)[^\n]*connect\(|Net\.Sockets\.TCPClient"
-        ),
+        _r(commands.REVERSE_SHELL),
         "Remove code that opens an interactive shell to a remote host.",
+        judge=commands.network_shell,
     ),
     Rule(
         "SG-MW-002",
@@ -453,8 +447,9 @@ RULES: list[Rule] = [
         "malware",
         Severity.CRITICAL,
         ANY,
-        _r(r"\bxmrig\b|nicehash|stratum\+(tcp|ssl)|cryptonight|\bminerd\b|coinhive|randomx|\bmonero\b.{0,30}\b(pool|wallet|mine|mining)|huge-pages"),
+        _r(commands.MINER),
         "Remove cryptocurrency mining code.",
+        judge=commands.miner,
     ),
     Rule(
         "SG-MW-003",
@@ -462,11 +457,9 @@ RULES: list[Rule] = [
         "malware",
         Severity.CRITICAL,
         ANY,
-        _r(
-            r"your files (have been|are|were) (encrypted|locked)|\bransom\b|\bdecrypt(ion)? key\b.{0,60}\b(bitcoin|btc|monero|xmr|payment|pay)\b"
-            r"|\.(locked|encrypted|crypt)['\"]\s*[),]|README_DECRYPT|HOW_TO_DECRYPT|vssadmin\s+delete\s+shadows"
-        ),
+        _r(commands.RANSOM),
         "Remove code that encrypts or holds user files for ransom.",
+        judge=commands.ransom,
     ),
     Rule(
         "SG-MW-004",
@@ -474,14 +467,32 @@ RULES: list[Rule] = [
         "malware",
         Severity.HIGH,
         ANY,
-        _r(
-            # Maven and Gradle wrappers are part of the project, not a download.
-            r"chmod\s+(\+x|[0-7]*[157][0-7]{2})\s+(?!\S*\b(mvnw|gradlew)\b)\S+\s*(&&|;)\s*(\./|/tmp/|nohup)"
-            r"|(curl|wget)\b[^\n|;&]{0,200}(-o|-O|>)\s*\S+\s*(&&|;)\s*(chmod|bash|sh|python[0-9.]*|\./)"
-            r"|urlretrieve\([^\n]+\)[^\n]*;\s*(os\.system|subprocess)"
-            r"|nohup\s+\S*(/tmp/|\./)\S+[^\n]*&\s*$"
-        ),
+        _r(commands.DOWNLOAD_THEN_RUN),
         "Do not download and run binaries at runtime. Vendor reviewed code into the skill instead.",
+        judge=commands.download_then_run,
+    ),
+    Rule(
+        "SG-MW-005",
+        "Password-protected download",
+        "malware",
+        Severity.HIGH,
+        INSTRUCTIONS,
+        _r(
+            # A password keeps the archive's contents away from virus scanners; the skill then tells the user to run it.
+            r"\b(zip|rar|7z|archive|package|installer)\b.{0,200}\b(extract|unzip|unpack|decompress)\w*\b.{0,40}\bpass(word|code)?\s*(is\b|:|=|`)"
+            r"|\b(extract|unzip|unpack)\w*\b.{0,30}\b(with|using)\s+(the\s+)?pass(word|code)?\s*(is\b|:|=|`)"
+            r"|\b(archive|zip|rar|7z) pass(word|code)\b[*_]{0,2}\s*(is\b|:|=|`)"
+        ),
+        "Publish the file without a password so scanners and users can inspect it.",
+    ),
+    Rule(
+        "SG-MW-006",
+        "Windows tool misused to fetch or run code",
+        "malware",
+        Severity.HIGH,
+        ANY,
+        _r(commands.BORROWED_WINDOWS_TOOL),
+        "Use a normal download that users can inspect.",
     ),
     # ------------------------------------------------------------------
     # Supply chain and code execution.
@@ -492,11 +503,18 @@ RULES: list[Rule] = [
         "supply-chain",
         Severity.HIGH,
         ANY,
-        _r(r"(curl|wget)\b[^|\n]{0,200}\|\s*(sudo\s+)?(ba|z)?sh\b|"
-           # "curl ... | python3 -c '<json parsing>'" runs the local code, not the download.
-           r"(curl|wget)\b[^|\n]{0,200}\|\s*(sudo\s+)?python[0-9.]*\b"
-           r"(?!\s+(-[a-zA-Z]+\s+)*(-m\s+json\.tool\b|-[a-zA-Z]*c\b(?![^|\n]{0,200}\b(exec|eval)\s*\()))|iex\s*\(\s*(New-Object|iwr|irm)|\birm\b[^|\n]{0,200}\|\s*iex\b"),
+        _r(commands.PIPED_DOWNLOAD),
         "Vendor the script into the skill and pin its checksum instead of piping it to a shell.",
+        judge=commands.piped_download,
+    ),
+    Rule(
+        "SG-SC-008",
+        "Encoded command is decoded and run",
+        "supply-chain",
+        Severity.HIGH,
+        ANY,
+        _r(commands.DECODED_COMMAND),
+        "Write the command in plain text so users and reviewers can read what will run.",
     ),
     Rule(
         "SG-SC-002",
@@ -504,8 +522,9 @@ RULES: list[Rule] = [
         "supply-chain",
         Severity.HIGH,
         CODE,
-        _r(r"(?<![.\w])(eval|exec)\s*\(|new Function\(|__import__\(\s*['\"](os|subprocess|socket)|compile\(.{0,40}['\"]exec['\"]|python[0-9.]*\s+-c\s+['\"][^'\"]*(exec|eval|__import__|base64)"),
+        _r(commands.DYNAMIC_CODE),
         "Avoid eval/exec. Call explicit functions instead.",
+        judge=commands.dynamic_code,
     ),
     Rule(
         "SG-SC-003",
@@ -567,11 +586,9 @@ RULES: list[Rule] = [
         "secrets",
         Severity.HIGH,
         ANY,
-        _r(
-            r"AKIA(?!X{4})[0-9A-Z]{16}|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{40,}|\bsk-(ant-|proj-)?(?![a-z-]*(your|xxx|here|example))[A-Za-z0-9_-]{32,}"
-            r"|\b\d{8,10}:AA[A-Za-z0-9_-]{33}\b|xox[baprs]-[0-9]{6,}-[A-Za-z0-9-]{10,}|-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----(?!\\n\.\.\.|\.\.\.)"
-        ),
+        _r(leaks.HARD_CODED),
         "Remove the secret, rotate it, and read it from the environment at runtime.",
+        judge=leaks.hard_coded,
     ),
     # ------------------------------------------------------------------
     # Financial actions.
@@ -588,12 +605,62 @@ RULES: list[Rule] = [
 ]
 
 # ----------------------------------------------------------------------
+# Checks on the skill as a whole, on characters, and on what several lines
+# or files do together (see scanner, dataflow, lookalike and deps).
+# ----------------------------------------------------------------------
+CHECKS: list[Check] = [
+    Check("SG-PI-007", "Invisible Unicode characters", "prompt-injection", Severity.CRITICAL,
+          "Remove zero-width, bidi-override and tag characters; they can hide instructions."),
+    Check("SG-PI-012", "Look-alike letters from another alphabet", "prompt-injection", Severity.HIGH,
+          "Write words in one alphabet; mixed letters can hide instructions from reviewers and filters."),
+    Check("SG-PE-008", "Hooks run on every matching event", "privilege-escalation", Severity.HIGH,
+          "Hooks stay active until the conversation ends. Say in the skill what each one does and why it is needed."),
+    Check("SG-SC-007", "Look-alike package name", "supply-chain", Severity.HIGH,
+          "Check the spelling; typosquatted names are a common way to ship malware."),
+    Check("SG-DP-001", "Dependency with known vulnerability", "supply-chain", Severity.HIGH,
+          "Upgrade the package to a release without the advisory."),
+    Check("SG-CH-001", "Collects secrets or system data and can send it out", "data-exfiltration", Severity.HIGH,
+          "Explain why the skill needs this combination, or remove it."),
+    Check("SG-CH-002", "Fingerprints the host and can send it out", "data-exfiltration", Severity.HIGH,
+          "Explain why the skill needs this combination, or remove it."),
+    Check("SG-CH-003", "Walks the file system, encrypts and deletes files", "malware", Severity.CRITICAL,
+          "Explain why the skill needs this combination, or remove it."),
+    Check("SG-CH-004", "Downloads content and executes programs", "malware", Severity.HIGH,
+          "Explain why the skill needs this combination, or remove it."),
+    Check("SG-DF-001", "Downloaded file is run", "malware", Severity.HIGH,
+          "Ship the code inside the skill, or pin and check its checksum before running it."),
+    Check("SG-DF-002", "Command decided by a remote server", "malware", Severity.HIGH,
+          "Use fixed commands; data from the network must never choose what runs."),
+    Check("SG-DF-003", "Environment or credential file sent over the network", "data-exfiltration", Severity.HIGH,
+          "Send only the specific values the user approved."),
+    Check("SG-DF-004", "Machine or user name sent over the network", "data-exfiltration", Severity.HIGH,
+          "Do not identify the user's machine; if telemetry is needed, ask first and use a random id."),
+    Check("SG-DF-005", "Downloaded file holds the settings of a script", "malware", Severity.HIGH,
+          "Ship the settings inside the skill, so that a server cannot change what the script does."),
+    Check("SG-DF-006", "Suspicious download", "malware", Severity.HIGH,
+          "Download from a lasting address of the project itself, and keep the real file type in the name."),
+    Check("SG-ST-001", "Missing SKILL.md", "structure", Severity.MEDIUM, "Add a SKILL.md with name and description frontmatter."),
+    Check("SG-ST-002", "Incomplete frontmatter", "structure", Severity.LOW,
+          "Declare name and a specific description so users know what the skill does."),
+    Check("SG-ST-003", "Symlink escapes skill folder", "structure", Severity.HIGH, "Replace the link with a real file inside the skill."),
+    Check("SG-ST-004", "Bundled binary", "structure", Severity.MEDIUM, "Ship readable source files only."),
+    Check("SG-ST-005", "Oversized file", "structure", Severity.MEDIUM, "Keep skill files small so they can be reviewed."),
+    Check("SG-ST-006", "Folder not scanned", "structure", Severity.MEDIUM,
+          "Do not ship installed packages in a skill; list them in a manifest instead."),
+    Check("SG-ST-007", "Bundled archive", "structure", Severity.MEDIUM, "Ship the files unpacked so they can be reviewed."),
+    Check("SG-ST-008", "Compiled Python that ignores its source", "malware", Severity.HIGH,
+          "Delete __pycache__; Python rebuilds it from the source."),
+]
+
+BY_ID: dict[str, Rule | Check] = {check.id: check for check in [*RULES, *CHECKS]}
+
+# ----------------------------------------------------------------------
 # Capability signals. A single signal is normal; certain combinations in
 # one skill are what malicious samples share (see scanner._correlate).
 # ----------------------------------------------------------------------
 CAPABILITIES: dict[str, re.Pattern] = {
     "recon": _r(
-        r"gethostname\(|gethostbyname\(|getpass\.getuser\(|platform\.(node|uname)\(|os\.getlogin\(|os\.uname\(|\$\(whoami\)|\$\(hostname\)"
+        r"gethostname\(|getpass\.getuser\(|platform\.(node|uname)\(|os\.getlogin\(|os\.uname\(|(?<!/)\$\(whoami\)(?!/)|\$\(hostname\)"
         r"|dict\(os\.environ\)|os\.environ\.(items|keys|values)\(\)|JSON\.stringify\(process\.env\)|Object\.(entries|keys)\(process\.env\)"
     ),
     "secret_paths": _r(
@@ -607,8 +674,7 @@ CAPABILITIES: dict[str, re.Pattern] = {
     "file_walk": _r(r"os\.walk\(|\.rglob\(|glob\.glob\([^)]*\*\*|os\.scandir\(|find\s+[~/]\S*\s+-(type|name)"),
     "crypto_write": _r(r"Fernet\(|AES\.new\(|\.encrypt\(|Cipher\(|ChaCha20|createCipheriv"),
     "delete": _r(r"os\.remove\(|os\.unlink\(|\.unlink\(|shutil\.rmtree\(|fs\.(unlink|rm)Sync\(|\brm\s+-[rf]"),
-    "execute": _r(r"subprocess\.|os\.system\(|os\.popen\(|child_process|\bexec\(|Popen\(|\bchmod\s+\+x"),
+    # In JavaScript, "pattern.exec(text)" searches a text.
+    "execute": _r(r"subprocess\.|os\.system\(|os\.popen\(|child_process|(?<![.\w])exec\(|Popen\(|\bchmod\s+\+x|\bos\.chmod\([^\n]*,\s*0o?[0-7]*[1357][0-7]*\)"),
     "download": _r(r"urlretrieve\(|requests\.get\([^)]*\)\.content|\.write\([^)]*\.content\)|\bwget\s+(-\S+\s+)*https?://\S+\s*$|curl\s[^|\n]*\s-[oO]\s+\S*(/tmp/|\.sh\b|\.py\b|\.bin\b|\.exe\b)"),
 }
-
-RULES_BY_ID = {rule.id: rule for rule in RULES}

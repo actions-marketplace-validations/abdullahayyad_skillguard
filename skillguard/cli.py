@@ -23,7 +23,7 @@ from . import __version__
 from .insights import find_conflicts, token_footprint
 from .models import Severity
 from .report import to_json, to_markdown, to_sarif, to_text
-from .rules import RULES
+from .rules import BY_ID
 from .scanner import SKIP_DIRS as SCANNER_SKIP_DIRS
 from .scanner import SkillScanner
 from .catalog.cli import register as register_catalog
@@ -341,8 +341,9 @@ def cmd_sandbox(args) -> int:
 
 
 def cmd_rules(_args) -> int:
-    for r in RULES:
-        print(f"{r.id:10} {r.severity.name:8} {r.category:20} {r.title}")
+    for _, check in sorted(BY_ID.items()):
+        print(f"{check.id:10} {check.severity.name:8} {check.category:20} {check.title}")
+    print("\nThe severity is the highest a check gives. A finding can be lower: a warning, a quoted example, a harmless form of a command.")
     return 0
 
 

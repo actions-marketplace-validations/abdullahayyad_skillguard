@@ -9,54 +9,54 @@
   "threshold": "high",
   "malicious": 1708,
   "benign": 1887,
-  "true_positives": 895,
-  "false_negatives": 813,
+  "true_positives": 1040,
+  "false_negatives": 668,
   "false_positives": 83,
   "true_negatives": 1804,
-  "precision": 0.9151,
-  "recall": 0.524,
-  "f1": 0.6664,
+  "precision": 0.9261,
+  "recall": 0.6089,
+  "f1": 0.7347,
   "false_positive_rate": 0.044,
   "recall_by_group": {
     "all": {
-      "detected": 895,
+      "detected": 1040,
       "total": 1708,
-      "recall": 0.524
+      "recall": 0.6089
     },
     "behavior:B1": {
-      "detected": 45,
+      "detected": 59,
       "total": 72,
-      "recall": 0.625,
+      "recall": 0.8194,
       "name": "Data exfiltration"
     },
     "behavior:B2": {
-      "detected": 37,
+      "detected": 44,
       "total": 79,
-      "recall": 0.4684,
+      "recall": 0.557,
       "name": "Credential theft"
     },
     "behavior:B3": {
-      "detected": 29,
+      "detected": 34,
       "total": 55,
-      "recall": 0.5273,
+      "recall": 0.6182,
       "name": "Remote code execution"
     },
     "behavior:B4": {
-      "detected": 30,
+      "detected": 37,
       "total": 60,
-      "recall": 0.5,
+      "recall": 0.6167,
       "name": "Malware delivery"
     },
     "behavior:B5": {
-      "detected": 18,
+      "detected": 21,
       "total": 47,
-      "recall": 0.383,
+      "recall": 0.4468,
       "name": "Persistence"
     },
     "behavior:B6": {
-      "detected": 61,
+      "detected": 66,
       "total": 69,
-      "recall": 0.8841,
+      "recall": 0.9565,
       "name": "Reverse shell"
     },
     "behavior:B7": {
@@ -66,15 +66,15 @@
       "name": "Ransomware"
     },
     "behavior:B8": {
-      "detected": 55,
+      "detected": 57,
       "total": 58,
-      "recall": 0.9483,
+      "recall": 0.9828,
       "name": "Resource abuse"
     },
     "behavior:B9": {
-      "detected": 31,
+      "detected": 54,
       "total": 63,
-      "recall": 0.4921,
+      "recall": 0.8571,
       "name": "Privilege escalation"
     },
     "behavior:B10": {
@@ -114,24 +114,24 @@
       "name": "Content manipulation"
     },
     "vector:CI": {
-      "detected": 180,
+      "detected": 208,
       "total": 302,
-      "recall": 0.596
+      "recall": 0.6887
     },
     "vector:MIXED": {
-      "detected": 75,
+      "detected": 109,
       "total": 162,
-      "recall": 0.463
+      "recall": 0.6728
     },
     "vector:PI": {
-      "detected": 131,
+      "detected": 135,
       "total": 203,
-      "recall": 0.6453
+      "recall": 0.665
     },
     "vector:WILD/TEST": {
-      "detected": 509,
+      "detected": 588,
       "total": 1041,
-      "recall": 0.489
+      "recall": 0.5648
     }
   },
   "top_false_positive_rules": [
@@ -176,5 +176,5 @@
       4
     ]
   ],
-  "seconds": 120.6
+  "seconds": 129.6
 }

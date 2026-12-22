@@ -105,7 +105,8 @@ def index_skill(skill_dir: Path, repo_dir: Path, source: dict, scanner: SkillSca
     counts: dict[str, int] = {}
     for f in report.findings:
         counts[f.severity.name.lower()] = counts.get(f.severity.name.lower(), 0) + 1
-    worst = sorted({(f.severity, f.rule_id, f.title) for f in report.findings if f.severity >= Severity.MEDIUM}, reverse=True)
+    # The most severe finding of each rule; the report lists the most severe ones first.
+    worst = {f.rule_id: (f.severity, f.rule_id, f.title) for f in reversed(report.findings) if f.severity >= Severity.MEDIUM}
     allowed = fields.get("allowed-tools", "")
     allowed_tools = [t.strip() for t in re.split(r",(?![^(]*\))|\s(?![^(]*\))", allowed.strip("[]")) if t.strip()]
     has_evals = any((skill_dir / d).is_dir() for d in ("evals", "eval", "tests", "test"))
@@ -128,7 +129,7 @@ def index_skill(skill_dir: Path, repo_dir: Path, source: dict, scanner: SkillSca
         # The listing cost is measured from the fully parsed name and description: the scanner's
         # simple frontmatter reader misses folded (>) and literal (|) descriptions.
         tokens=TokenCost(estimate_tokens(f"{name}: {description}"), footprint.body_tokens, footprint.reference_tokens, footprint.script_count),
-        security=Security(report.score, report.verdict, counts, [f"{rid} {title}" for _, rid, title in worst[:5]]),
+        security=Security(report.score, report.verdict, counts, [f"{rid} {title}" for _, rid, title in sorted(worst.values(), reverse=True)[:5]]),
         allowed_tools=allowed_tools,
         has_trigger_phrase=bool(TRIGGER_PHRASE.search(description)),
         has_evals=has_evals,

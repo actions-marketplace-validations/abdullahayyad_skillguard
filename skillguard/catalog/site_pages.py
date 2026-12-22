@@ -939,7 +939,7 @@ def results_body(catalog: Catalog) -> str:
     releases = (
         '<h2>Release by release</h2><p class="sub">Scored on a held-out split of '
         f'<a href="{_e(bench["url"])}">{_e(bench["name"])}</a> that is never used to tune rules. '
-        f'{_e(bench["note"])} Releases with no score change are left out.</p><div class="charts">'
+        f'{_e(bench["note"])} Releases that changed no scanner rules are left out.</p><div class="charts">'
         '<div class="card"><table><thead><tr><th>Version</th><th class="num">Precision</th><th class="num">Recall</th>'
         f'<th class="num">F1</th><th class="num">False alarms</th></tr></thead><tbody>{rel_rows}</tbody></table></div>'
         '<div class="card"><h3>False-alarm rate</h3><p class="sub">Share of safe skills wrongly flagged. Lower is '

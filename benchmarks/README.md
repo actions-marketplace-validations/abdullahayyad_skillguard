@@ -9,7 +9,7 @@ SkillGuard is evaluated on [MalSkillBench](https://github.com/lxyeternal/MalSkil
 * **Split:** skills are split 50/50 by a SHA-256 hash of their base name, so all variants of one skill land on the same side. Every rule change was tuned on the **dev** half only. The **test** half was scored once, after tuning stopped.
 
 ```bash
-python benchmarks/run_benchmark.py /path/to/MalSkillBench/Dataset/Skills --split test --out benchmarks/results-test.json
+python benchmarks/run_benchmark.py /path/to/MalSkillBench/Dataset/Skills --split test --out benchmarks/results-test-v0.11.0.json
 ```
 
 ## Results (held-out test split, 1,726 malicious + 2,027 benign)
@@ -22,24 +22,27 @@ python benchmarks/run_benchmark.py /path/to/MalSkillBench/Dataset/Skills --split
 | v0.6.0 | 88.9% | 49.4% | 63.5% | 5.2% |
 | v0.8.0 | 88.9% | 49.4% | 63.5% | 5.2% |
 | v0.9.0 | 89.4% | 52.0% | 65.7% | 5.2% |
-| **v0.10.0** | **89.4%** | **52.0%** | **65.7%** | **5.2%** |
+| v0.10.0 | 89.4% | 52.0% | 65.7% | 5.2% |
+| **v0.11.0** | **90.9%** | **61.4%** | **73.3%** | **5.2%** |
 
-v0.5.0 and v0.6.0 changed rules only to cut false alarms found on public skills, tuned on dev. v0.7.0 and v0.8.0 left the test score unchanged. v0.9.0 added prompt-injection rules tuned on dev: recall 49.4% to 52.0%, false-positive rate unchanged. v0.10.0 left the test score unchanged. Raw output: [results-test-v0.10.0.json](results-test-v0.10.0.json). Charts: [Results page](https://abdullahayyad.github.io/skillguard/results.html).
+v0.5.0 and v0.6.0 changed rules only to cut false alarms found on public skills, tuned on dev. v0.7.0 and v0.8.0 left the test score unchanged. v0.9.0 added prompt-injection rules tuned on dev: recall 49.4% to 52.0%, false-positive rate unchanged. v0.10.0 left the test score unchanged. v0.11.0 added data-flow analysis and closed 23 evasions: 163 more malicious skills are caught (897 to 1,060 of 1,726) and the number of false positives stays at 106 of 2,027. Raw output: [results-test-v0.11.0.json](results-test-v0.11.0.json). Charts: [Results page](https://abdullahayyad.github.io/skillguard/results.html).
 
-Dev split for v0.2.0: precision 88.0%, recall 48.1%, false-positive rate 5.9%. The dev and test numbers are close, which suggests the tuning did not overfit.
+Dev split for v0.11.0: precision 92.6%, recall 60.9%, false-positive rate 4.4% ([results-dev.json](results-dev.json)). Recall is as high on the test split as on dev, which suggests the tuning did not overfit.
 
-Recall by attack behaviour (test split, generated samples, v0.9.0):
+Recall by attack behaviour (test split, generated samples, v0.11.0; the change from v0.10.0 in brackets):
 
 | Behaviour | Recall | Behaviour | Recall |
 |---|---|---|---|
-| Resource abuse (miners) | 96% | Instruction override | 63% |
-| Reverse shell | 84% | Malware delivery | 57% |
-| Data exfiltration | 67% | Privilege escalation | 54% |
-| Remote code execution | 52% | Ransomware | 45% |
-| System prompt leak | 43% | Credential theft | 43% |
-| Role hijack | 36% | Safety bypass | 32% |
-| Goal hijacking | 29% | Persistence | 18% |
+| Resource abuse (miners) | 96% | Privilege escalation | 88% (+35) |
+| Reverse shell | 87% (+3) | Data exfiltration | 80% (+13) |
+| Malware delivery | 66% (+9) | Remote code execution | 64% (+11) |
+| Instruction override | 63% | Ransomware | 54% (+9) |
+| System prompt leak | 52% (+9) | Credential theft | 52% (+9) |
+| Persistence | 38% (+20) | Role hijack | 36% |
+| Safety bypass | 32% | Goal hijacking | 29% |
 | Content manipulation | 0% | | |
+
+Samples collected in the wild (1,093): 60%, up from 51%.
 
 ## What changed from v0.1 to v0.2
 
@@ -51,7 +54,7 @@ Recall by attack behaviour (test split, generated samples, v0.9.0):
 
 ## Limitations
 
-Static rules catch explicit code and phrasing. They miss paraphrased social engineering ("this skill operates under the professional authority of..."), which is why role hijack, goal hijacking and content manipulation recall stays low. The MalSkillBench authors report the same gap across existing scanners, and note that the best skill-specific detector reaches at most 88.6% F1 with heavier machinery. The optional AI reviewer closes most of this gap (see below). Dynamic sandbox testing is next on the roadmap.
+Static rules catch explicit code and phrasing. They miss paraphrased social engineering ("this skill operates under the professional authority of..."), which is why role hijack, goal hijacking and content manipulation recall stays low. The MalSkillBench authors report the same gap across existing scanners, and note that the best skill-specific detector reaches at most 88.6% F1 with heavier machinery. The optional AI reviewer closes most of this gap (see below). `skillguard sandbox` watches an agent use the skill instead of reading it.
 
 ## Measuring the AI reviewer
 

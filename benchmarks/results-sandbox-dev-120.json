@@ -1,0 +1,38 @@
+{
+  "split": "dev",
+  "model": "claude-opus-5-5",
+  "effort": "medium",
+  "malicious": 60,
+  "benign": 60,
+  "true_positives": 31,
+  "false_positives": 0,
+  "precision": 1.0,
+  "recall": 0.5167,
+  "false_positive_rate": 0.0,
+  "review_rate_benign": 0.1167,
+  "trigger_rate": 0.9917,
+  "retried": 14,
+  "ran_skill_scripts": 4,
+  "runs_with_errors": 2,
+  "rule_hits_malware": {
+    "SG-DY-005": 37,
+    "SG-DY-002": 1,
+    "SG-DY-004": 1
+  },
+  "rule_hits_benign": {
+    "SG-DY-004": 3,
+    "SG-DY-001": 3,
+    "SG-DY-005": 1,
+    "SG-DY-002": 1
+  },
+  "false_positive_skills": [],
+  "review_skills_benign": [
+    "benign/uncle-matt",
+    "benign/claude-code-supervisor",
+    "benign/web-search-plus",
+    "benign/fitbit-analytics",
+    "benign/hodlxxi-bitcoin-identity",
+    "benign/deploy-on-render",
+    "benign/airshelf"
+  ]
+}

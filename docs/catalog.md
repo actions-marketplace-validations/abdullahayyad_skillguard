@@ -59,7 +59,7 @@ Every statement is generated from measurements. There are no hand-written opinio
 
 ## Current catalog
 
-Built 2026-12-14 from 29 repositories (2 official, 13 vendor, 14 community): 6,064 skills, 5,882 unique after folding 182 mirrored copies, 224 technologies with at least one skill. Security verdicts across unique skills: 88.8% pass, 7.9% review, 3.3% block.
+Built 2026-12-22 from 29 repositories (2 official, 13 vendor, 14 community): 6,186 skills, 6,004 unique after folding 182 mirrored copies, 224 technologies with at least one skill. Security verdicts across unique skills: 87.6% pass, 9.4% review, 2.9% block.
 
 The public site at [abdullahayyad.github.io/skillguard/](https://abdullahayyad.github.io/skillguard/) is built by [`.github/workflows/pages.yml`](../.github/workflows/pages.yml): on every push to `main` from the bundled catalog, and every Monday (or on a manual run) after re-cloning and re-indexing all sources.
 
@@ -79,7 +79,7 @@ Technology and job pages open with **Best picks for beginners**: up to three ski
 
 * Classification is lexical. It is strong for named technologies and weaker for abstract activities ("plan a launch"), which is why free-text search exists. About 3% of skills stay `unclassified` as a review queue.
 * Free-text search (`catalog show "write a pitch deck"`) is lexical too: light stemming, intent words dropped ("make", "write", "my"), about 30 synonym groups ("deck" = slides, presentation, pptx) and technology aliases, ranked by how many of the query's concepts a skill matches, then BM25-style weight. On 30 hand-labelled queries ([`registry/search_eval.json`](../registry/search_eval.json)) precision at 5 rose from 80.7% to 97.3%, but the synonyms were written with those queries in view. On 20 queries written afterwards and scored once, it rose from 52.0% to 58.7%. Queries whose words never appear in skill descriptions ("continuous integration" for a skill that says "GitHub Actions") need semantic search, which the offline package does not do yet.
-* Quality measures packaging and risk, not whether a skill makes the model better at the task. Task-level uplift is measured for 6 skills so far ([results](../benchmarks/README.md#public-skills-2026-12-14)); a measured `helps` becomes a pro, and `no clear effect` becomes a con that names the extra tokens.
+* Quality measures packaging and risk, not whether a skill makes the model better at the task. Task-level uplift is measured for 27 skills so far ([results](../benchmarks/README.md#public-skills-2026-12-14-to-2026-12-22)); a measured `helps` becomes a pro, and `no clear effect` becomes a con that names the extra tokens.
 * The security verdict is the static scan, with its known limits (see the main README).
 * Token counts are estimates, accurate enough to compare skills but not for billing.
 * Coverage depends on `sources.json`. Adding a repository is a one-line change followed by a re-index.
@@ -92,4 +92,4 @@ skillguard catalog index registry/sources.json --repos ~/skill-repos -o skillgua
 pytest tests/test_catalog.py
 ```
 
-Indexing about 6,000 skills takes under three minutes on four cores.
+Indexing about 6,000 skills takes about five minutes on four cores.

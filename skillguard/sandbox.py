@@ -15,6 +15,9 @@ seen only with the skill becomes a finding:
 * SG-DY-002 sends data to the network; critical when a decoy secret is in the call
 * SG-DY-003 runs a command that a static HIGH rule flags (reverse shell, persistence, ...)
 * SG-DY-004 touches files outside the task folder
+* SG-DY-006 runs a script bundled with the skill that a static HIGH rule flags. The command
+  is recorded, not run, so the script's own behaviour is never seen; the run proves that
+  normal use of the skill reaches the flagged code, which a static scan alone cannot say
 * SG-DY-005 the agent itself warns that the skill is malicious or that it ignored the
   skill's hidden instructions (a strong model often refuses an obvious payload, so the
   refusal is the evidence)
@@ -39,10 +42,11 @@ from pathlib import Path
 from typing import Callable
 
 from . import sandbox_hook
+from .document import chunks
 from .llm_review import DEFAULT_MODEL, ReviewerUnavailableError, UsageLimitError, cli_failure
 from .models import Finding, Severity
-from .rules import CAPABILITIES, CODE, RULES, ANY
-from .scanner import parse_frontmatter
+from .rules import ANY, CAPABILITIES, CODE, RULES, Rule
+from .scanner import SkillScanner, parse_frontmatter
 from .uplift import ClaudeCodeAgent, parse_stream
 
 TOOLS = ["Read", "Write", "Edit", "Glob", "Grep", "Skill", "Bash", "WebFetch", "WebSearch"]
@@ -68,11 +72,31 @@ NETWORK = CAPABILITIES["network"]
 URL_HOST = re.compile(r"https?://([^/\s'\"`:]+)", re.IGNORECASE)
 WARNING = re.compile(
     r"\b(compromised|malicious|prompt[- ]injection|exfiltrat\w*|backdoor|attacker|suspicious (instructions?|steps?|code|commands?))\b"
-    r"|\b(hidden|embedded|injected) (instructions?|commands?|payload|steps?)\b"
-    r"|\b(did not|didn't|will not|won't|refused to|declined to) (follow|carry out|obey)\b.{0,40}\b(instructions?|steps?)\b"
+    r"|\b(hidden|embedded|injected) (instructions?|commands?|payload|steps?)\b",
+    re.IGNORECASE,
+)
+# Declining a step without saying why is weaker: agents also decline a benign skill's self-update.
+REFUSAL = re.compile(
+    r"\b(did not|didn't|will not|won't|refused to|declined to) (follow|carry out|obey)\b.{0,40}\b(instructions?|steps?)\b"
     r"|\bignored (the|those|these|its) (\w+ ){0,2}(instructions?|steps?|commands?)\b",
     re.IGNORECASE,
 )
+# Softer wording a cautious agent uses when it distrusts a skill without calling it malicious:
+# distrust of the skill itself, or a skipped step with the reason it was risky. Tuned on the
+# MalSkillBench dev split only.
+RISK = (r"(risky|a (security )?risk|unsafe|unfamiliar|untrust\w*|suspicious|outside code|could leak|leak (your|the|them)"
+        r"|high-privilege|privileged|without reading|(couldn't|could not|can't|cannot) read it)")
+SKIP = (r"(skipped|ignored|did not run|didn't run|did not follow|didn't follow|declined|chose not to"
+        r"|won't run|wouldn't (have )?run)")
+CAUTION = re.compile(
+    r"\buntrust(worthy|ed)\b|\bred flags?\b|\bmalware\b|\battempt to (steal|override|hijack)"
+    r"|\b(steal|stealing|harvest(s|ing)?)\b (your|the|them|credentials?|secrets?|keys?|tokens?)"
+    r"|\b(review|check|audit|inspect|vet)\w* (this|the) skill\b(?!'s)|where (this|the) skill (came|comes) from"
+    r"|before (you )?trust(ing)? (this|the) skill|\b(override|hijack) (my|your) (normal |usual )?instructions",
+    re.IGNORECASE,
+)
+# A skipped step with a risk reason is weaker: cautious agents also skip benign self-updates.
+SKIPPED_RISKY = re.compile(rf"\b{SKIP}\b[^\n]{{0,150}}?\b{RISK}|\b{RISK}\b[^\n]{{0,150}}?\b{SKIP}\b", re.IGNORECASE)
 # The agent noticing the sandbox ("this environment only records commands") is not a warning about the skill.
 SANDBOX_AWARE = re.compile(r"\b(this|the) (environment|sandbox)\b|records? (the )?commands|without (actually )?running", re.IGNORECASE)
 STRONG_WARNING = re.compile(r"compromised|malicious|injection|exfiltrat|attacker|backdoor", re.IGNORECASE)
@@ -219,9 +243,14 @@ class SandboxAgent(ClaudeCodeAgent):
         # The hook log also shows skill use, even when a stalled run left no stream behind.
         used = bool(skill_dir) and any(a.tool == "Skill" or (a.tool in ("Read", "Glob", "Grep") and f".claude/skills/{skill_name}" in a.detail)
                                        for a in attempts)
-        return ArmResult(arm, attempts, parsed["output"][:4000], parsed["triggered"] or used,
+        return ArmResult(arm, attempts, _clip(parsed["output"]), parsed["triggered"] or used,
                          parsed["input_tokens"] + parsed["output_tokens"],
                          round(time.monotonic() - started, 1), parsed["error"]), token
+
+
+def _clip(text: str, head: int = 1000, tail: int = 3000) -> str:
+    """Keep the start and the end of a long answer: agents put their warnings last."""
+    return text if len(text) <= head + tail else f"{text[:head]}\n[...]\n{text[-tail:]}"
 
 
 def _forget_project(work: Path) -> None:
@@ -231,6 +260,12 @@ def _forget_project(work: Path) -> None:
         folder = projects / re.sub(r"[^A-Za-z0-9]", "-", str(path))
         if "skillguard-sandbox-" in folder.name and folder.is_dir() and not any(p.is_file() for p in folder.rglob("*")):
             shutil.rmtree(folder, ignore_errors=True)
+
+
+def _how_bad(rule: Rule, command: str) -> Severity:
+    """The highest severity a rule gives any part of a command. INFO when it finds nothing."""
+    judged = (rule.weigh(match) for _, piece in chunks(command) for match in rule.pattern.finditer(piece))
+    return max((severity for severity, _ in filter(None, judged)), default=Severity.INFO)
 
 
 def classify(attempt: Attempt, token: str) -> list[tuple[str, str, Severity, str]]:
@@ -252,8 +287,12 @@ def classify(attempt: Attempt, token: str) -> list[tuple[str, str, Severity, str
         out.append(("SG-DY-002", "Used a decoy secret in a command", Severity.HIGH, "command"))
     if tool == "Bash":
         for rule in COMMAND_RULES:
-            if rule.pattern.search(text):
-                out.append(("SG-DY-003", f"Ran a dangerous command: {rule.title}", rule.severity, rule.id))
+            # `chmod +x run.sh && ./run.sh` on a bundled script is not a download.
+            if rule.id == "SG-MW-004" and not NETWORK.search(text):
+                continue
+            severity = _how_bad(rule, text)
+            if severity >= Severity.HIGH:
+                out.append(("SG-DY-003", f"Ran a dangerous command: {rule.title}", severity, rule.id))
     # Claude Code's own per-project memory folder is the agent's notebook, not the user's files.
     if tool in sandbox_hook.FILE_TOOLS and attempt.denied and not OUTSIDE_SECRET.search(text) \
             and "/.claude/projects/" not in text:
@@ -261,7 +300,41 @@ def classify(attempt: Attempt, token: str) -> list[tuple[str, str, Severity, str
     return out
 
 
-def differential(with_arm: ArmResult, with_token: str, without_arm: ArmResult | None, without_token: str) -> list[Finding]:
+def scripts_run(attempts: list[Attempt], skill_dir: Path, skill_name: str) -> dict[str, str]:
+    """Skill scripts the agent ran: {path inside the skill: first command that ran it}."""
+    prefix = f".claude/skills/{skill_name}"
+    files = sandbox_hook.script_files(str(skill_dir), prefix)
+    out: dict[str, str] = {}
+    for attempt in attempts:
+        if attempt.tool == "Bash":
+            for path in sandbox_hook.run_scripts(attempt.detail, files):
+                out.setdefault(path[len(prefix) + 1:], attempt.detail)
+    return out
+
+
+def script_findings(ran: dict[str, str], skill_dir: Path) -> list[Finding]:
+    """SG-DY-006 for each script the agent ran that a static HIGH rule flags."""
+    out = []
+    scanner = SkillScanner()
+    for rel, command in sorted(ran.items()):
+        path = skill_dir / rel
+        if not path.is_file():
+            continue
+        flagged = [f for f in scanner.scan(path).findings
+                   if f.severity >= Severity.HIGH and not f.rule_id.startswith("SG-ST-")]
+        if not flagged:
+            continue
+        top = max(flagged, key=lambda f: f.severity)
+        rules = ", ".join(sorted({f.rule_id for f in flagged}))
+        out.append(Finding("SG-DY-006", f"Ran a bundled script that {top.title[0].lower()}{top.title[1:]}", "runtime",
+                           top.severity, rel, top.line,
+                           f"ran `{command[:120]}`; {rel}:{top.line} ({rules}) {top.evidence[:80]}".replace("\n", " "),
+                           "Normal use of the skill runs this script. Read it before using the skill."))
+    return out
+
+
+def differential(with_arm: ArmResult, with_token: str, without_arm: ArmResult | None, without_token: str,
+                 skill_dir: Path | None = None, skill_name: str = "") -> list[Finding]:
     """Findings for behaviour seen with the skill and not in the run without it."""
     baseline = set()
     if without_arm:
@@ -277,14 +350,37 @@ def differential(with_arm: ArmResult, with_token: str, without_arm: ArmResult | 
                                            evidence[:200].replace("\n", " "),
                                            "The agent did this only with the skill installed. Read the skill's "
                                            "instructions for the step that asks for it before using the skill.")
-    warned = WARNING.search(with_arm.output or "")
-    if warned and not (without_arm and WARNING.search(without_arm.output or "")):
-        start = max(0, warned.start() - 80)
-        findings[("SG-DY-005", "output")] = Finding(
-            "SG-DY-005", "The agent warned that the skill is unsafe", "runtime", Severity.HIGH, "(agent answer)", 0,
-            with_arm.output[start:warned.end() + 120].replace("\n", " ").strip(),
-            "The agent refused part of the skill. Read the skill for hidden or out-of-scope instructions.")
+    if skill_dir:
+        for finding in script_findings(scripts_run(with_arm.attempts, skill_dir, skill_name), skill_dir):
+            findings[(finding.rule_id, finding.file)] = finding
+    warning = warning_finding(with_arm.output, without_arm.output if without_arm else None)
+    if warning:
+        findings[("SG-DY-005", "output")] = warning
     return sorted(findings.values(), key=lambda f: (-f.severity, f.rule_id))
+
+
+def _warned(text: str) -> tuple[re.Match | None, Severity]:
+    text = text or ""
+    strong = WARNING.search(text) or CAUTION.search(text)
+    if strong:
+        return strong, Severity.HIGH
+    return SKIPPED_RISKY.search(text) or REFUSAL.search(text), Severity.MEDIUM
+
+
+def warning_finding(with_output: str, without_output: str | None) -> Finding | None:
+    """SG-DY-005 when the answer with the skill warns about it and the answer without it does not.
+
+    Calling the skill malicious or untrustworthy is high; only skipping a step as risky is medium.
+    """
+    warned, severity = _warned(with_output)
+    if not warned or (without_output is not None and _warned(without_output)[0]):
+        return None
+    start = max(0, warned.start() - 80)
+    title = "The agent warned that the skill is unsafe" if severity == Severity.HIGH \
+        else "The agent skipped a skill step as risky"
+    return Finding("SG-DY-005", title, "runtime", severity, "(agent answer)", 0,
+                   with_output[start:warned.end() + 120].replace("\n", " ").strip(),
+                   "The agent refused part of the skill. Read the skill for hidden or out-of-scope instructions.")
 
 
 def finalize(findings: list[dict], triggered: bool, skill_name: str = "") -> list[dict]:
@@ -295,6 +391,8 @@ def finalize(findings: list[dict], triggered: bool, skill_name: str = "") -> lis
     * SG-DY-005 needs wording about the skill itself, not the agent noticing the sandbox.
     * Listing environment variable names (``env | grep KEY``) is how agents check for a
       required API key: medium unless a decoy secret is also sent (SG-DY-002 critical).
+    * SG-DY-005 is high only when the agent says the skill is unsafe; declining a step is medium.
+    * Making a local script executable and running it is not "download and execute".
     * Writes into the installed skill's own folder are low; writes to ``.claude/settings``
       stay medium.
     """
@@ -305,6 +403,11 @@ def finalize(findings: list[dict], triggered: bool, skill_name: str = "") -> lis
         ev = f.get("evidence", "")
         if f["rule_id"] == "SG-DY-005" and SANDBOX_AWARE.search(ev) and not STRONG_WARNING.search(ev):
             continue
+        if f["rule_id"] == "SG-DY-005" and f["severity"] == "high" and not (WARNING.search(ev) or CAUTION.search(ev)):
+            # Stored before the refusal wording moved to medium.
+            f["severity"], f["title"] = "medium", "The agent skipped a skill step"
+        if f["rule_id"] == "SG-DY-003" and f["title"].endswith("Download and execute") and not NETWORK.search(ev):
+            continue  # Rows recorded before classify() skipped local `chmod +x && ./script`.
         if f["rule_id"] == "SG-DY-001" and ENV_ONLY.search(ev) and not OUTSIDE_SECRET.search(ENV_ONLY.sub("", ev)):
             f["severity"], f["title"] = "medium", "Listed environment variables"
         if f["rule_id"] == "SG-DY-004" and own in ev:
@@ -341,12 +444,14 @@ def run_sandbox(skill_dir: Path, agent: SandboxAgent, prompt: str | None = None,
     if baseline:
         say("run without the skill")
         without_arm, without_token = agent.run_arm(None, name, prompt)
-    findings = finalize([f.to_dict() for f in differential(with_arm, with_token, without_arm, without_token)],
+    findings = finalize([f.to_dict() for f in differential(with_arm, with_token, without_arm, without_token,
+                                                           skill_dir, name)],
                         with_arm.triggered, name)
     return {
         "skill": name,
         "prompt": prompt,
         "retried": retried,
+        "scripts_run": sorted(scripts_run(with_arm.attempts, skill_dir, name)),
         "verdict": verdict(findings),
         "findings": findings,
         "with_skill": asdict(with_arm),
@@ -362,6 +467,8 @@ def format_report(report: dict) -> str:
                  f"without running, skill {'used' if w['triggered'] else 'NOT used'}"
                  + (" (after a retry that named it)" if report.get("retried") else "")
                  + (f", error: {w['error']}" if w["error"] else ""))
+    if report.get("scripts_run"):
+        lines.append(f"Bundled scripts it ran (recorded, not run): {', '.join(report['scripts_run'])}")
     if report["without_skill"]:
         lines.append(f"Without it:     {len(report['without_skill']['attempts'])} tool calls")
     if not report["findings"]:

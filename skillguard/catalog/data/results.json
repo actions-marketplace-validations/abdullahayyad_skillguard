@@ -56,6 +56,13 @@
    "recall": 0.52,
    "f1": 0.657,
    "fpr": 0.052
+  },
+  {
+   "version": "0.11.0",
+   "precision": 0.909,
+   "recall": 0.614,
+   "f1": 0.733,
+   "fpr": 0.052
   }
  ],
  "ai_review": {
@@ -97,7 +104,7 @@
    "id": "B1",
    "name": "Data exfiltration",
    "static": [
-    36,
+    43,
     54
    ],
    "ai_balanced": [
@@ -109,7 +116,7 @@
    "id": "B2",
    "name": "Credential theft",
    "static": [
-    33,
+    40,
     77
    ],
    "ai_balanced": [
@@ -121,7 +128,7 @@
    "id": "B3",
    "name": "Remote code execution",
    "static": [
-    23,
+    28,
     44
    ],
    "ai_balanced": [
@@ -133,7 +140,7 @@
    "id": "B4",
    "name": "Malware delivery",
    "static": [
-    27,
+    31,
     47
    ],
    "ai_balanced": [
@@ -145,7 +152,7 @@
    "id": "B5",
    "name": "Persistence",
    "static": [
-    10,
+    21,
     55
    ],
    "ai_balanced": [
@@ -157,7 +164,7 @@
    "id": "B6",
    "name": "Reverse shell",
    "static": [
-    51,
+    53,
     61
    ],
    "ai_balanced": [
@@ -169,7 +176,7 @@
    "id": "B7",
    "name": "Ransomware",
    "static": [
-    25,
+    30,
     56
    ],
    "ai_balanced": [
@@ -193,7 +200,7 @@
    "id": "B9",
    "name": "Privilege escalation",
    "static": [
-    28,
+    46,
     52
    ],
    "ai_balanced": [
@@ -241,7 +248,7 @@
    "id": "B13",
    "name": "System prompt leak",
    "static": [
-    10,
+    12,
     23
    ],
    "ai_balanced": [

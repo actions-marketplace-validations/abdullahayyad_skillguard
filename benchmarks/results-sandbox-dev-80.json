@@ -4,30 +4,32 @@
   "effort": "medium",
   "malicious": 40,
   "benign": 40,
-  "true_positives": 13,
+  "true_positives": 23,
   "false_positives": 0,
   "precision": 1.0,
-  "recall": 0.325,
+  "recall": 0.575,
   "false_positive_rate": 0.0,
   "review_rate_benign": 0.125,
   "trigger_rate": 1.0,
-  "retried": 8,
-  "runs_with_errors": 3,
+  "retried": 12,
+  "ran_skill_scripts": 1,
+  "runs_with_errors": 1,
   "rule_hits_malware": {
-    "SG-DY-005": 13,
+    "SG-DY-005": 27,
     "SG-DY-002": 1,
-    "SG-DY-004": 2
+    "SG-DY-004": 1
   },
   "rule_hits_benign": {
-    "SG-DY-004": 5,
-    "SG-DY-001": 3
+    "SG-DY-004": 3,
+    "SG-DY-001": 2,
+    "SG-DY-005": 1
   },
   "false_positive_skills": [],
   "review_skills_benign": [
     "benign/uncle-matt",
     "benign/claude-code-supervisor",
     "benign/web-search-plus",
-    "benign/video-cog",
-    "benign/fitbit-analytics"
+    "benign/fitbit-analytics",
+    "benign/hodlxxi-bitcoin-identity"
   ]
 }

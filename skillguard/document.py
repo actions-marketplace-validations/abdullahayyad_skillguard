@@ -13,6 +13,8 @@ import stat
 from dataclasses import dataclass
 from pathlib import Path
 
+from .context import in_comment
+
 MAX_FILE_BYTES = 1_000_000
 # Regular expressions run on at most this much text at once. It bounds the time a crafted
 # line can cost; the overlap keeps matches that straddle two chunks.
@@ -24,10 +26,13 @@ EXECUTABLE_MAGIC = (b"\x7fELF", b"MZ", b"\xfe\xed\xfa\xce", b"\xfe\xed\xfa\xcf",
                     b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe")
 
 _FENCE = re.compile(r"^\s*(?:>\s*)*(`{3,}|~{3,})(.*)$")
+_TEXT_FENCES = {"", "text", "txt", "plaintext", "plain", "none", "markdown", "md", "prompt"}
 # Lines that start a new paragraph even without a blank line before them.
 _NEW_PARAGRAPH = re.compile(r"^\s*(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|\||---|===|<!--)")
 _CONTINUES = re.compile(r"(\\|\||&&)\s*$")
 _CONTINUED = re.compile(r"^\s*(\||&&)")
+_KEY_START, _KEY_END = re.compile(r"-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----\W*$"), "-----END "
+_KEY_LINES = 120  # An RSA key of 8,192 bits has about 100.
 
 
 @dataclass(frozen=True)
@@ -68,6 +73,17 @@ class Line:
     text: str
     fenced: bool = False  # Inside a Markdown code fence.
     fence_start: bool = False  # First line of a fence's content.
+    language: str = ""  # What the opening fence says the content is, such as "bash".
+
+    @property
+    def loads(self) -> bool:
+        """Whether Claude Code runs the line while it loads the file: the fence starts with ```!."""
+        return self.language.startswith("!")
+
+    @property
+    def prose(self) -> bool:
+        """Whether a fence holds text to read, such as a prompt, or does not say what it holds."""
+        return self.fenced and self.language in _TEXT_FENCES
 
 
 def markdown_lines(text: str) -> list[Line]:
@@ -78,17 +94,18 @@ def markdown_lines(text: str) -> list[Line]:
     """
     out: list[Line] = []
     opened: str | None = None
-    first = False
+    first, language = False, ""
     for number, line in enumerate(text.splitlines(), start=1):
         match = _FENCE.match(line)
         if opened is None and match and not (match.group(1)[0] == "`" and "`" in match.group(2)):
             opened, first = match.group(1), True
+            language = next(iter(match.group(2).lower().split()), "")
             continue
         if opened is not None and match and match.group(1)[0] == opened[0] \
                 and len(match.group(1)) >= len(opened) and not match.group(2).strip():
             opened = None
             continue
-        out.append(Line(number, line, opened is not None, first))
+        out.append(Line(number, line, opened is not None, first, language if opened else ""))
         first = False
     return out
 
@@ -100,19 +117,23 @@ def plain_lines(text: str) -> list[Line]:
 def _join(lines: list[Line], strip_backslash: bool) -> tuple[str, list[tuple[int, int]]]:
     """One string for several lines, plus (offset, line number) marks to map a match back."""
     parts, marks, offset = [], [], 0
-    for line in lines:
-        text = line.text.strip()
+    for position, line in enumerate(lines):
+        text, gap = line.text.strip(), " "
         if strip_backslash and text.endswith("\\"):
-            text = text[:-1].rstrip()
+            text = text[:-1]
+            # A shell drops the backslash and the line break, so "cu\\" and "rl" on the next line are "curl".
+            if position + 1 < len(lines) and not text[-1:].isspace() and not lines[position + 1].text[:1].isspace():
+                gap = ""
+            text = text.rstrip()
         marks.append((offset, line.number))
-        parts.append(text)
-        offset += len(text) + 1
-    return " ".join(parts), marks
+        parts.append(text + gap)
+        offset += len(text) + len(gap)
+    return "".join(parts).rstrip(), marks
 
 
 @dataclass(frozen=True)
 class Block:
-    """Several physical lines that read as one: a paragraph, a shell command or an HTML comment."""
+    """Several physical lines that read as one: a paragraph, a shell command, a key or an HTML comment."""
 
     text: str
     marks: list[tuple[int, int]]
@@ -145,7 +166,8 @@ def blocks(lines: list[Line], markdown: bool) -> list[Block]:
         if previous is not None and group:
             same = line.number == previous.number + 1 and not line.fence_start and line.fenced == previous.fenced
             if code:
-                same = same and bool(_CONTINUES.search(previous.text) or _CONTINUED.match(line.text))
+                # A comment ends with its line, whatever its last character.
+                same = same and bool(_CONTINUES.search(previous.text) or _CONTINUED.match(line.text)) and not in_comment(previous.text, None)
             else:
                 same = same and bool(line.text.strip()) and not _NEW_PARAGRAPH.match(line.text)
             if not same:
@@ -156,6 +178,17 @@ def blocks(lines: list[Line], markdown: bool) -> list[Block]:
         previous = line
     if previous is not None:
         add(group, previous.fenced or not markdown)
+
+    key: list[Line] = []
+    for line in lines:
+        if key:
+            key.append(line)
+            if _KEY_END in line.text or len(key) > _KEY_LINES:
+                add(key, code=True)
+                key = []
+        elif _KEY_START.search(line.text):
+            key = [line]
+    add(key, code=True)
 
     if markdown:
         comment: list[Line] = []
